@@ -7,7 +7,7 @@ param([switch]$Quiet)
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     $extra = if ($Quiet) { '-Quiet' } else { '' }
-    Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $extra"
+    Start-Process powershell.exe -Verb RunAs -WindowStyle $(if ($Quiet) { 'Hidden' } else { 'Normal' }) -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $extra"
     exit
 }
 

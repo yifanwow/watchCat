@@ -27,7 +27,14 @@ namespace WatchDog
             LoadEco();   // 用户选过"降低性能消耗"的程序：启动时重新开上
             LoadProfile();
             BuildUI();
-            if (!selfTest) BuildTray();
+            if (!selfTest)
+            {
+                BuildTray();
+                // 第一次打开：启动 3 秒后自动装后台看门猫（默认开）
+                Timer once = new Timer(); once.Interval = 3000;
+                once.Tick += delegate { once.Stop(); once.Dispose(); MaybeAutoInstallTasks(); };
+                once.Start();
+            }
             BuildPet();   // 看板娘（自测时不建）
         }
 
@@ -43,7 +50,7 @@ namespace WatchDog
         {
             timer = new Timer(); timer.Interval = 5000;
             timer.Tick += delegate { RefreshAll(); };
-            Shown += delegate { RefreshAll(); timer.Start(); };
+            Shown += delegate { ActiveControl = null; if (!selfTest) ResetView(); RefreshAll(); timer.Start(); };   // 不让列表抢焦点选中第一行
             FormClosed += delegate { timer.Stop(); SaveLive(); DiskPerf.Close(); };
         }
 
@@ -153,7 +160,8 @@ namespace WatchDog
                 double mins = (now - last.T).TotalMinutes; bool ok = mins <= 25;
                 string sub = last.HasSelf ? string.Format("每次跑 {0:N1} 秒 · CPU {1:N1} 秒 · 峰值 {2:N0} MB", last.RunMs / 1000, last.SelfCpuSec, last.SelfPeakMB)
                     : string.Format("每次跑 {0:N1} 秒", last.RunMs / 1000);
-                SetDog("上次 " + Ago(last.T), ok ? "运行中" : "可能停了", ok ? 0 : 2, sub, Math.Min(100, mins * 10));
+                if (!dogOn) SetDog("上次 " + Ago(last.T), "已关闭", 1, "只记录走势，不处理程序 · 设置里可以打开", Math.Min(100, mins * 10));
+                else SetDog("上次 " + Ago(last.T), ok ? "运行中" : "可能停了", ok ? 0 : 2, sub, Math.Min(100, mins * 10));
             }
 
             BuildIssues(all, real);
@@ -297,9 +305,16 @@ namespace WatchDog
             try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true }).Dispose(); } catch { }
         }
         // 看门猫、修复脚本仍是 PowerShell 脚本（只在需要时运行几秒）
+        // 不显示命令行窗口：结果由脚本写日志，界面自己刷新
         void RunTool(string file, string args)
         {
-            StartShell("powershell.exe", string.Format("-NoProfile -ExecutionPolicy Bypass -File \"{0}\" {1}", Path.Combine(ToolDir, file), args));
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", string.Format("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{0}\" {1}", Path.Combine(ToolDir, file), args));
+                psi.UseShellExecute = false; psi.CreateNoWindow = true;
+                Process.Start(psi).Dispose();
+            }
+            catch { }
         }
         // ---- 需要管理员权限的事 ----
         // 装了后台代办任务「WatchCatFix」（Install-Watchdog.ps1 一起装，只确认一次管理员权限）：写一张请求单到 data\queue\，
@@ -340,7 +355,7 @@ namespace WatchDog
         {
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", string.Format("-NoProfile -ExecutionPolicy Bypass -File \"{0}\" {1}", Path.Combine(ToolDir, file), args));
+                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", string.Format("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{0}\" {1}", Path.Combine(ToolDir, file), args));
                 psi.UseShellExecute = true; psi.Verb = "runas"; psi.WindowStyle = ProcessWindowStyle.Hidden;
                 Process.Start(psi).Dispose(); return true;
             }

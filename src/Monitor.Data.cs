@@ -112,7 +112,7 @@ namespace WatchDog
         long ignoreSig = -1;
         DateTime lastSlow = DateTime.MinValue, forceSlowAt = DateTime.MaxValue;
         Dictionary<int, string> svcPid = new Dictionary<int, string>();
-        bool taskInstalled;
+        bool taskInstalled, dogOn;   // dogOn：任务装了、设置里也开着（关掉时只记录不处理）
         string lastAction = "";
         List<Rule> rules = new List<Rule>();             // 生效的规则（关掉的不算）
         List<Rule> allRules = new List<Rule>();          // 规则窗口里显示的：全部，含关掉的
@@ -430,7 +430,7 @@ namespace WatchDog
                 if (pid > 0) map[pid] = p;
             }
             svcPid = map;
-            taskInstalled = TaskExists("MemWatchdog");
+            taskInstalled = TaskExists("MemWatchdog"); dogOn = taskInstalled && WatchdogOn();
             fixTaskInstalled = TaskExists("WatchCatFix"); displayTaskInstalled = TaskExists("WatchCatDisplay");
             // 句柄现场记录（Capture-Handles.ps1 写在 data\incidents\，文件名 时间-程序名.txt）：每个程序最近的一份
             Dictionary<string, string> inc = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

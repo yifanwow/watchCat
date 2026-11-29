@@ -96,9 +96,10 @@ namespace WatchDog
         // 安装 / 取消后台看门猫（计划任务），在设置窗口里用
         void ToggleTask()
         {
-            if (taskInstalled) { if (Ask("将删除看门猫计划任务，之后不再每 10 分钟自动检查和处理。确定吗？")) RunTool("Install-Watchdog.ps1", "-Uninstall"); else return; }
-            else RunTool("Install-Watchdog.ps1", "");
-            ReloadSoon(15);
+            // 计划任务只装一次（要管理员确认一次）；之后开 / 关只改 settings.json 的 watchdogOn，MemWatchdog.ps1 自己读：不弹任何窗口
+            if (!taskInstalled) { WriteSetting("watchdogOn", true); InstallTasks(); return; }
+            bool on = !WatchdogOn(); WriteSetting("watchdogOn", on);
+            dogOn = on; forceSlowAt = DateTime.Now;
         }
         void LayoutActions()
         {
@@ -177,7 +178,7 @@ namespace WatchDog
         {
             Graphics g = e.Graphics; int w = actions.LW, h = actions.LH;
             Frame(g, w, h, "ACTIONS", "操作", false);
-            Txt(g, taskInstalled ? "AUTO · 10 MIN" : "AUTO · OFF", fSmall, taskInstalled ? cCyan : cRed, w - 130, 9, 112, 20, tfR);
+            Txt(g, dogOn ? "AUTO · 10 MIN" : "AUTO · OFF", fSmall, dogOn ? cCyan : cRed, w - 130, 9, 112, 20, tfR);
             for (int i = 0; i < actTiles.Count; i++) DrawTile(g, actTiles[i], i == actHover);
         }
 

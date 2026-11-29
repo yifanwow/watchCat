@@ -61,6 +61,19 @@ namespace WatchDog
             try { if (on) Program.RegisterApplicationRestart("", 0); else Program.UnregisterApplicationRestart(); } catch { }
         }
 
+        // 后台看门猫：默认开。设置里没有 watchdogOn = 开
+        bool WatchdogOn() { Dictionary<string, object> d = ReadSettings(); return !d.ContainsKey("watchdogOn") || Json.Bool(d, "watchdogOn"); }
+        // 装后台计划任务：直接以管理员身份、隐藏窗口运行 Install-Watchdog.ps1，只有 Windows 的管理员确认框，没有命令行窗口
+        void InstallTasks() { RunElevated("Install-Watchdog.ps1", "-Quiet"); ReloadSoon(12); }
+        // 第一次打开 WatchCat：后台看门猫默认开，自动装一次计划任务（弹一次管理员确认；点了"否"以后不再自动问，设置里可以再开）
+        void MaybeAutoInstallTasks()
+        {
+            if (selfTest || ReadSettings().ContainsKey("watchdogAsked")) return;
+            WriteSetting("watchdogAsked", true);
+            if (TaskExists("MemWatchdog")) return;
+            WriteSetting("watchdogOn", true); InstallTasks();
+        }
+
         // 关屏时暂停 NVIDIA App 后台（Display-Power.ps1，由计划任务 WatchCatDisplay 在屏幕关闭 / 点亮时运行）。
         // 只在装了 NVIDIA App 时显示；任务没装时打开开关 = 重新安装后台任务（要管理员确认一次）
         static bool NvAppInstalled()
@@ -93,8 +106,8 @@ namespace WatchDog
             groups.Add(new KeyValuePair<string[], List<SetRow>>(new[] { "启动与后台", "关掉窗口、重启电脑以后，WatchCat 也能继续帮你看着" }, new List<SetRow> {
                 new SetRow { Kind = "toggle", Title = "开机自动启动", Sub = () => "登录 Windows 后自动在托盘里打开，在后台记录内存走势", Get = AutoStartOn,
                     Toggle = () => { bool on = !AutoStartOn(); say(SetAutoStart(on) ? (on ? "已开启：下次登录 Windows 时自动在托盘里打开" : "已关闭开机自动启动") : "没能写入启动项"); } },
-                new SetRow { Kind = "toggle", Title = "后台看门猫", Sub = () => "每 10 分钟检查一次；超过上限、你又没在用电脑时自动处理（需要管理员确认一次）", Get = () => taskInstalled,
-                    Toggle = () => { ToggleTask(); say("正在" + (taskInstalled ? "取消" : "安装") + "后台看门猫，可能会弹出管理员确认，十几秒后这里会更新"); } },
+                new SetRow { Kind = "toggle", Title = "后台看门猫", Sub = () => taskInstalled ? "每 10 分钟检查一次；超过上限、你又没在用电脑时自动处理。关掉后只记录走势" : "每 10 分钟检查一次并自动处理；第一次打开要确认一次管理员权限", Get = () => dogOn,
+                    Toggle = ToggleTask },
                 new SetRow { Kind = "toggle", Title = "被关掉后自动重新打开", Sub = () => "程序更新、卡住被系统关掉、重启电脑恢复应用时，让 Windows 把 WatchCat 重新打开", Get = AutoRestartOn,
                     Toggle = () => { bool on = !AutoRestartOn(); SetAutoRestart(on); say(on ? "已开启：被关掉后 Windows 会重新打开 WatchCat" : "已关闭：被关掉后不再自动打开"); } },
             }));
@@ -106,7 +119,7 @@ namespace WatchDog
                 groups[groups.Count - 1].Value.Add(new SetRow { Kind = "toggle", Title = "关屏时暂停 NVIDIA App 后台", Sub = NvPauseText, Get = NvPauseOn,
                     Toggle = () =>
                     {
-                        if (!displayTaskInstalled) { WriteSetting("nvPauseScreenOff", true); RunTool("Install-Watchdog.ps1", "-Quiet"); ReloadSoon(15); say("正在安装后台任务，可能会弹出管理员确认，十几秒后这里会更新"); return; }
+                        if (!displayTaskInstalled) { WriteSetting("nvPauseScreenOff", true); InstallTasks(); return; }
                         bool on = !NvPauseOn(); WriteSetting("nvPauseScreenOff", on);
                         say(on ? "已开启：下次屏幕关闭时暂停 NVIDIA App 后台，点亮后恢复" : "已关闭：屏幕关闭时不再暂停（已经暂停的，点亮屏幕时照样恢复）");
                     } });

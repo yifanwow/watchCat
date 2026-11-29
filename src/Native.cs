@@ -442,14 +442,82 @@ namespace WatchDog
         protected override void OnPaint(PaintEventArgs e)
         {
             if (Dpi.S != 1f) e.Graphics.ScaleTransform(Dpi.S, Dpi.S);
-            base.OnPaint(e);
+            Marquee.Painting = this;
+            try { base.OnPaint(e); } finally { Marquee.Painting = null; }
         }
         protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(Dpi.L(e)); }
         protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(Dpi.L(e)); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(Dpi.L(e)); }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(Dpi.L(e)); }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(Dpi.L(e)); }
+        protected override void OnMouseMove(MouseEventArgs e) { Marquee.Moved(this); base.OnMouseMove(Dpi.L(e)); }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(Dpi.L(e)); }
+    }
+
+    // 显示不全的文字（单行、末尾省略号）：鼠标停在上面时，文字慢慢滚动把后半段露出来，滚完停一下再从头开始。
+    // 不记录哪些文字被截断：鼠标停下 0.3 秒后重画鼠标附近一条，画的时候 Txt 发现"这段文字放不下、鼠标又正好在它上面"就滚动。
+    // 只有一个计时器，只在鼠标停在被截断的文字上时才跑，每次只重画那一小块；鼠标移开就停
+    static class Marquee
+    {
+        public static Control Painting;   // 正在画的控件（BufferedPanel / BufferedListView 画之前设好）
+        static Control ctl, probeCtl; static Rectangle rect; static string text; static DateTime start, moved;
+        static Timer timer;
+        const int PauseHeadMs = 700, PauseTailMs = 1100; const float Speed = 40f;   // 逻辑像素 / 秒
+
+        public static Point? Fake;   // 自测 --hover：假装的鼠标位置（屏幕坐标）
+        static Point Mouse { get { return Fake ?? Control.MousePosition; } }
+        public static void Probe(Control c) { probeCtl = c; moved = DateTime.MinValue; Run(); }
+        public static void Moved(Control c)
+        {
+            probeCtl = c; moved = DateTime.Now;
+            Run();
+        }
+        static void Run()
+        {
+            if (timer == null) { timer = new Timer(); timer.Interval = 33; timer.Tick += Tick; }
+            if (!timer.Enabled) timer.Start();
+        }
+        static bool MouseIn(Control c, Rectangle r)
+        {
+            if (c == null || c.IsDisposed || !c.Visible) return false;
+            Point p = c.PointToClient(Mouse);
+            return c.ClientRectangle.Contains(p) && r.Contains(p);
+        }
+        static void Tick(object s, EventArgs e)
+        {
+            if (ctl != null)
+            {
+                if (MouseIn(ctl, rect)) ctl.Invalidate(rect);
+                else { Control old = ctl; ctl = null; if (!old.IsDisposed) old.Invalidate(rect); }   // 移开了：画回省略号
+            }
+            if (probeCtl != null && (DateTime.Now - moved).TotalMilliseconds >= 300)
+            {
+                Control c = probeCtl; probeCtl = null;
+                if (!c.IsDisposed && c.Visible)
+                {
+                    Point p = c.PointToClient(Mouse);
+                    if (c.ClientRectangle.Contains(p) && !(ctl == c && rect.Contains(p))) c.Invalidate(new Rectangle(0, p.Y - Dpi.D(30), c.ClientSize.Width, Dpi.D(60)));
+                }
+            }
+            if (ctl == null && probeCtl == null) timer.Stop();
+        }
+        // dev：设备像素的框；logical：同一个框的逻辑像素（Graphics 已经按 Dpi.S 缩放）。画了滚动的文字就返回 true
+        public static bool TryDraw(Graphics g, string s, Font f, Color c, Rectangle dev, RectangleF logical, TextFormatFlags flags)
+        {
+            Control pc = Painting;
+            if (pc == null || string.IsNullOrEmpty(s) || (flags & TextFormatFlags.EndEllipsis) == 0 || (flags & TextFormatFlags.SingleLine) == 0) return false;
+            if (!MouseIn(pc, dev)) return false;
+            TextFormatFlags plain = (flags & ~(TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.Right)) | TextFormatFlags.Left | TextFormatFlags.PreserveGraphicsClipping;
+            int tw = TextRenderer.MeasureText(g, s, f, new Size(int.MaxValue / 4, dev.Height), plain).Width;
+            if (tw <= dev.Width) return false;
+            if (ctl != pc || rect != dev || text != s) { ctl = pc; rect = dev; text = s; start = DateTime.Now; Run(); }
+            float over = tw - dev.Width + Dpi.D(6), runMs = over / (Speed * Dpi.S) * 1000;
+            double t = (DateTime.Now - start).TotalMilliseconds % (PauseHeadMs + runMs + PauseTailMs);
+            int off = (int)Math.Round(t < PauseHeadMs ? 0 : t < PauseHeadMs + runMs ? (t - PauseHeadMs) / runMs * over : over);
+            Region old = g.Clip;
+            try { g.SetClip(logical, System.Drawing.Drawing2D.CombineMode.Intersect); TextRenderer.DrawText(g, s, f, new Rectangle(dev.X - off, dev.Y, tw + 4, dev.Height), c, plain); }
+            finally { g.Clip = old; old.Dispose(); }
+            return true;
+        }
     }
 
     // 列表：跳过系统默认的"先擦背景"，背景在双缓冲里和各行一起画好，一次显示，不闪
@@ -458,7 +526,13 @@ namespace WatchDog
         public BufferedListView() { DoubleBuffered = true; }
         // 自绘的格子 / 表头也用逻辑像素画（鼠标事件不换算：列表自己的点选按真实像素算）
         static Rectangle LR(Rectangle r) { float s = Dpi.S; return new Rectangle((int)Math.Round(r.X / s), (int)Math.Round(r.Y / s), (int)Math.Round(r.Right / s) - (int)Math.Round(r.X / s), (int)Math.Round(r.Bottom / s) - (int)Math.Round(r.Y / s)); }
+        protected override void OnMouseMove(MouseEventArgs e) { Marquee.Moved(this); base.OnMouseMove(e); }
         protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
+        {
+            Marquee.Painting = this;
+            try { DrawSub(e); } finally { Marquee.Painting = null; }
+        }
+        void DrawSub(DrawListViewSubItemEventArgs e)
         {
             if (Dpi.S == 1f) { base.OnDrawSubItem(e); return; }
             System.Drawing.Drawing2D.GraphicsState st = e.Graphics.Save();

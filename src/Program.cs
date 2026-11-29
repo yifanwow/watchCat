@@ -200,6 +200,17 @@ namespace WatchDog
                 if (a.ContainsKey("height")) { form.Height = int.Parse(Get(a, "height", "0")); Application.DoEvents(); }   // --height N：看不同窗口高度下的排版
                 if (a.ContainsKey("width")) { form.Width = int.Parse(Get(a, "width", "0")); Application.DoEvents(); }      // --width N：看宽窗口下的列宽
                 if (sim > 0) form.Simulate(sim, Get(a, "rising", ""), a.ContainsKey("kleak"));
+                if (a.ContainsKey("hover"))   // --hover x,y[,毫秒]：假装鼠标停在窗口里这个位置（逻辑像素），看显示不全的文字滚动
+                {
+                    string[] hv = Get(a, "hover", "0,0").Split(',');
+                    Point cp = form.PointToScreen(new Point(Dpi.D(int.Parse(hv[0])), Dpi.D(int.Parse(hv[1]))));
+                    Marquee.Fake = cp; form.Invalidate(true); Application.DoEvents();
+                    Control under = form.GetChildAtPoint(form.PointToClient(cp));
+                    while (under != null) { Control nx = under.GetChildAtPoint(under.PointToClient(cp)); if (nx == null) break; under = nx; }
+                    if (under != null) Marquee.Probe(under);
+                    DateTime until = DateTime.Now.AddMilliseconds(hv.Length > 2 ? int.Parse(hv[2]) : 1500);
+                    while (DateTime.Now < until) { Application.DoEvents(); Thread.Sleep(15); }
+                }
                 using (Bitmap bmp = new Bitmap(form.Width, form.Height))
                 {
                     Rectangle rect = new Rectangle(0, 0, form.Width, form.Height);

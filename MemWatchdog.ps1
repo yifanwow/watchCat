@@ -6,6 +6,12 @@
 #   -CollectOnly : record history, but never fix anything
 param([switch]$DryRun, [switch]$CollectOnly)
 $sw = [Diagnostics.Stopwatch]::StartNew()
+# WatchCat 设置里关掉"后台看门猫"（data\settings.json 的 watchdogOn=false）：计划任务还在，但只记录走势、不处理任何程序。
+# 开关只改这个值，不用删 / 装计划任务，所以不需要管理员确认，也不会弹窗口
+try {
+    $st = Get-Content (Join-Path $PSScriptRoot 'data\settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($st.PSObject.Properties['watchdogOn'] -and -not $st.watchdogOn) { $CollectOnly = [switch]$true }
+} catch { }
 $noAct = $DryRun -or $CollectOnly
 $HistoryDays = 7
 

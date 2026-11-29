@@ -74,7 +74,9 @@ namespace WatchDog
         static void Txt(Graphics g, string s, Font f, Color c, float x, float y, float w, float h, TextFormatFlags flags = tfL)
         {
             float k = Dpi.S;
-            TextRenderer.DrawText(g, s ?? "", f, new Rectangle((int)(x * k), (int)(y * k), (int)(w * k), (int)(h * k)), c, flags);
+            Rectangle dev = new Rectangle((int)(x * k), (int)(y * k), (int)(w * k), (int)(h * k));
+            if (Marquee.TryDraw(g, s, f, c, dev, new RectangleF(x, y, w, h), flags)) return;   // 显示不全、鼠标停在上面：滚动
+            TextRenderer.DrawText(g, s ?? "", f, dev, c, flags);
         }
         static int TxtW(Graphics g, string s, Font f) { return Meas(g, s, f, new Size(2000, 100), tfL).Width; }
         // 量文字大小：框和结果都是逻辑像素
@@ -457,6 +459,16 @@ namespace WatchDog
         void SetDog(string value, string badge, int level, string sub, double pct)
         {
             if (SetData(dog, value, badge, level, sub, pct)) diag.InvalidateL(new Rectangle(0, DogY, diag.LW, DogH));
+        }
+        // 打开窗口（启动、从托盘叫出来）时回到默认视图：不选程序，走势图显示整机内存占用
+        void ResetView()
+        {
+            if (selected == null && chartMode == "mem") return;
+            selected = null;
+            updating = true;
+            try { foreach (BufferedListView l in new[] { lvG, lv }) foreach (ListViewItem x in l.SelectedItems.Cast<ListViewItem>().ToList()) { x.Selected = false; l.Invalidate(x.Bounds); } }
+            finally { updating = false; }
+            UpdateDetailButtons(); SetChartMode("mem"); detail.Invalidate();
         }
         void SetChartMode(string mode)
         {
@@ -1644,7 +1656,7 @@ namespace WatchDog
             Rectangle nb = OnScreen(Bounds, Screen.AllScreens.Select(x => x.WorkingArea).ToArray(), Screen.FromPoint(Cursor.Position).WorkingArea);
             if (nb != Bounds) Bounds = nb;
             Show(); WindowState = lastState; Activate();
-            if (wasHidden) RefreshAll();
+            if (wasHidden) { ResetView(); RefreshAll(); }
         }
         // 显示器开关、插拔、改分辨率时：窗口开着而且整个跑到看不见的地方，也挪回来
         void DisplayChanged(object s, EventArgs e)
