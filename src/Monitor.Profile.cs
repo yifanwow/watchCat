@@ -187,7 +187,9 @@ namespace WatchDog
             if (ShownAvatar == null) Txt(g, "点击上传", fCN, cGray, AvX, AvY + AvS - 20, AvS, 16, tfC);
 
             int x = AvX + AvS + 14, tw = w - x - 14;
-            Txt(g, ShownName, fCNbig, cCyan, x, AvY - 2, tw - 100, 26);
+            int nameW = Math.Min(tw - 130, TextRenderer.MeasureText(ShownName, fCNbig).Width);
+            Txt(g, ShownName, fCNbig, cCyan, x, AvY - 2, nameW + 4, 26);
+            PaintSteamLevel(g, x + nameW + 6, AvY);
             if (demoMode) Badge(g, "ONLINE", 0, w - 84, AvY, 70, 18); else PaintSteamBadge(g, w);
             TimeSpan up = TimeSpan.FromMilliseconds(Native.GetTickCount64());
             DateTime boot = DateTime.Now - up;

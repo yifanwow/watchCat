@@ -19,6 +19,8 @@ namespace WatchDog
         {
             lvG.Scrolled += delegate { WatchActivity(1); };
             lv.Scrolled += delegate { WatchActivity(2); };
+            lvG.Wheeled += (d, moved) => WatchWheel(true, d, moved);
+            lv.Wheeled += (d, moved) => WatchWheel(false, d, moved);
             lvG.MouseDown += delegate { watchTouch = DateTime.Now; };
             // 上面展开着时点了下面的列表（含表头）= 注意力换到下面；平时点一下只算"还在用"
             lv.MouseDown += delegate { if (watchFold == 1) WatchActivity(2); else watchTouch = DateTime.Now; };
@@ -32,6 +34,19 @@ namespace WatchDog
             if (selfTest) { int f; if (int.TryParse(Environment.GetEnvironmentVariable("WATCHCAT_FOLD") ?? "", out f) && f >= 0 && f <= 2) watchFold = f; }
         }
 
+        // 滚轮：重点监控已经到底还往下滚 → 换到下面的列表；下面的列表已经到顶还往上滚 → 换到重点监控
+        DateTime watchSwitched;
+        void WatchWheel(bool top, int delta, bool moved)
+        {
+            watchTouch = DateTime.Now;
+            if (!moved && (DateTime.Now - watchSwitched).TotalMilliseconds > 400)   // 刚切换完的那一下不算，免得来回跳
+            {
+                if (top && delta < 0) { if (!watchLock && watchFold != 2) SetWatchFold(2); lv.Focus(); return; }
+                if (!top && delta > 0) { if (!watchLock && watchFold != 1 && lvG.Items.Count > 0) SetWatchFold(1); lvG.Focus(); return; }
+            }
+            if (moved) WatchActivity(top ? 1 : 2);
+        }
+
         void WatchActivity(int mode)
         {
             watchTouch = DateTime.Now;
@@ -43,7 +58,7 @@ namespace WatchDog
 
         void SetWatchFold(int m)
         {
-            watchFold = m;
+            watchFold = m; watchSwitched = DateTime.Now;
             watchIdleT.Enabled = m != 0;
             LayoutWatchBox(lvG.Items.Count);
             watchHead.Invalidate();

@@ -1,6 +1,6 @@
 // 右上角"当前用户"的 Steam 登录：用 Steam 官方 OpenID 登录页，登录后浏览器跳回本机 127.0.0.1 的临时端口，
-// 看门猫只拿到 SteamID（不经手密码），再读公开的昵称和头像。
-// 有 Steam Web API Key 时用官方接口，没有就读公开资料页（?xml=1）。Key、SteamID、头像都只存在本机
+// 看门猫只拿到 SteamID（不经手密码），再从公开资料页读昵称、头像（?xml=1）和 Steam 等级（资料页 HTML）。
+// 不用 Steam Web API Key（正式版不可能让每个用户去申请）。SteamID、头像都只存在本机
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,6 +20,7 @@ namespace WatchDog
     {
         const string SteamOpenId = "https://steamcommunity.com/openid/login";
         string steamId, steamName;     // 登录后才有；退出登录就清空，回到自己设的名字和头像
+        int steamLevel = -1;           // Steam 等级；资料设成私密时拿不到（-1）
         DateTime steamAt;              // 上次读到资料的时间（每 12 小时在后台刷新一次）
         Bitmap steamAvatar;
         bool steamBusy; volatile bool steamCancel;
@@ -39,16 +40,17 @@ namespace WatchDog
             string id = Json.Str(d, "steamId");
             if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, @"^\d{17}$")) return;
             steamId = id; steamName = Json.Str(d, "steamName");
+            steamLevel = d.ContainsKey("steamLevel") ? (int)Json.Num(d, "steamLevel") : -1;
             DateTime t; if (DateTime.TryParse(Json.Str(d, "steamAt") ?? "", out t)) steamAt = t;
             try { if (File.Exists(SteamAvatarPath)) { using (Image img = Image.FromFile(SteamAvatarPath)) SetSteamAvatar(MakeAvatar(img)); } } catch { }
-            if (!selfTest && (DateTime.Now - steamAt).TotalHours >= 12) SteamRefresh(false);
+            if (!selfTest && ((DateTime.Now - steamAt).TotalHours >= 12 || !d.ContainsKey("steamLevel"))) SteamRefresh(false);   // 旧版存的资料没有等级，马上补一次
         }
 
         void SaveProfile()
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["name"] = userName;
-            if (!string.IsNullOrEmpty(steamId)) { d["steamId"] = steamId; d["steamName"] = steamName ?? ""; d["steamAt"] = steamAt.ToString("s"); }
+            if (!string.IsNullOrEmpty(steamId)) { d["steamId"] = steamId; d["steamName"] = steamName ?? ""; d["steamAt"] = steamAt.ToString("s"); d["steamLevel"] = steamLevel; }
             try { Json.WriteFile(ProfilePath, d); } catch (Exception ex) { Say("没能保存：" + ex.Message); }
         }
 
@@ -70,7 +72,6 @@ namespace WatchDog
                 ToolStripMenuItem login = MenuItem(steamMenu, "用 Steam 登录", delegate { SteamLogin(); });
                 ToolStripMenuItem refresh = MenuItem(steamMenu, "刷新昵称和头像", delegate { SteamRefresh(true); });
                 ToolStripMenuItem page = MenuItem(steamMenu, "打开我的 Steam 主页", delegate { OpenUrl("https://steamcommunity.com/profiles/" + steamId); });
-                MenuItem(steamMenu, "设置 Steam Web API Key……", delegate { AskSteamKey(); });
                 ToolStripMenuItem logout = MenuItem(steamMenu, "退出 Steam 登录", delegate { SteamLogout(); });
                 steamMenu.Opening += delegate { bool on = SteamOn; login.Visible = !on; refresh.Visible = on; page.Visible = on; logout.Visible = on; };
             }
@@ -79,20 +80,9 @@ namespace WatchDog
 
         static void OpenUrl(string url) { try { Process.Start(url); } catch { } }
 
-        void AskSteamKey()
-        {
-            string old = Json.Str(ReadSettings(), "steamApiKey") ?? "";
-            string k = Prompt("Steam Web API Key", "在 steamcommunity.com/dev/apikey 申请（域名填 localhost 就行）。\n可以留空：留空时从公开资料页读昵称和头像。\nKey 只存在本机 data\\settings.json。", old);
-            if (k == null) return;
-            k = k.Trim();
-            if (k.Length > 0 && !Regex.IsMatch(k, "^[0-9A-Fa-f]{32}$")) { Say("这不像 Steam 的 Key（应该是 32 位的 0-9 / A-F）。"); return; }
-            WriteSetting("steamApiKey", k);
-            if (SteamOn) SteamRefresh(true);
-        }
-
         void SteamLogout()
         {
-            steamId = null; steamName = null; steamAt = DateTime.MinValue; SetSteamAvatar(null);
+            steamId = null; steamName = null; steamLevel = -1; steamAt = DateTime.MinValue; SetSteamAvatar(null);
             try { if (File.Exists(SteamAvatarPath)) File.Delete(SteamAvatarPath); } catch { }
             SaveProfile(); profile.Invalidate();
         }
@@ -120,8 +110,8 @@ namespace WatchDog
                 try { id = WaitSteamCallback(l, back, out err); }
                 catch (Exception ex) { err = ex.Message; }
                 finally { try { l.Stop(); } catch { } }
-                string name = null; Bitmap av = null;
-                if (id != null) { try { FetchSteamProfile(id, out name, out av); } catch (Exception ex) { err = "已登录，但没读到资料：" + ex.Message; } }
+                string name = null; Bitmap av = null; int lvl = -1;
+                if (id != null) { try { FetchSteamProfile(id, out name, out av, out lvl); } catch (Exception ex) { err = "已登录，但没读到资料：" + ex.Message; } }
                 try
                 {
                     BeginInvoke((Action)delegate
@@ -131,6 +121,7 @@ namespace WatchDog
                         {
                             steamId = id;
                             if (!string.IsNullOrEmpty(name)) steamName = name;
+                            steamLevel = lvl;
                             if (av != null) { SetSteamAvatar(av); try { av.Save(SteamAvatarPath, System.Drawing.Imaging.ImageFormat.Png); } catch { } }
                             if (name != null) steamAt = DateTime.Now;
                             SaveProfile();
@@ -226,6 +217,7 @@ namespace WatchDog
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Timeout = 15000; req.ReadWriteTimeout = 15000; req.UserAgent = "WatchCat";
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;   // 资料页不管请求头都可能回 gzip
             return req;
         }
         static string GetText(string url)
@@ -234,30 +226,22 @@ namespace WatchDog
             using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
         }
 
-        // 昵称 + 头像：有 Key 用官方接口，没有或失败就读公开资料页
-        void FetchSteamProfile(string id, out string name, out Bitmap av)
+        // 昵称 + 头像：公开资料页的 XML；等级：资料页 HTML 里 persona_level 那一块（私密资料没有，返回 -1）
+        void FetchSteamProfile(string id, out string name, out Bitmap av, out int level)
         {
-            name = null; string img = null;
-            string key = Json.Str(ReadSettings(), "steamApiKey");
-            if (!string.IsNullOrEmpty(key))
+            name = null; string img = null; level = -1;
+            string xml = GetText("https://steamcommunity.com/profiles/" + id + "/?xml=1");
+            Match n = Regex.Match(xml, @"<steamID><!\[CDATA\[(.*?)\]\]></steamID>", RegexOptions.Singleline);
+            Match a = Regex.Match(xml, @"<avatarFull><!\[CDATA\[(.*?)\]\]></avatarFull>", RegexOptions.Singleline);
+            if (!n.Success) throw new Exception("资料页里没有昵称");
+            name = WebUtility.HtmlDecode(n.Groups[1].Value);
+            if (a.Success) img = a.Groups[1].Value.Trim();
+            try
             {
-                try
-                {
-                    Dictionary<string, object> d = Json.Parse(GetText("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=" + Esc(key) + "&steamids=" + id)) as Dictionary<string, object>;
-                    List<Dictionary<string, object>> players = Json.Objects(d != null && Json.Obj(d, "response") != null ? Json.Obj(d, "response")["players"] : null);
-                    if (players.Count > 0) { name = Json.Str(players[0], "personaname"); img = Json.Str(players[0], "avatarfull"); }
-                }
-                catch { }
+                Match lv = Regex.Match(GetText("https://steamcommunity.com/profiles/" + id + "/"), @"persona_level"">[^<]*<div[^>]*>\s*<span class=""friendPlayerLevelNum"">(\d+)<");
+                if (lv.Success) level = int.Parse(lv.Groups[1].Value);
             }
-            if (string.IsNullOrEmpty(name))
-            {
-                string xml = GetText("https://steamcommunity.com/profiles/" + id + "/?xml=1");
-                Match n = Regex.Match(xml, @"<steamID><!\[CDATA\[(.*?)\]\]></steamID>", RegexOptions.Singleline);
-                Match a = Regex.Match(xml, @"<avatarFull><!\[CDATA\[(.*?)\]\]></avatarFull>", RegexOptions.Singleline);
-                if (!n.Success) throw new Exception("资料页里没有昵称");
-                name = WebUtilityDecode(n.Groups[1].Value);
-                if (a.Success) img = a.Groups[1].Value.Trim();
-            }
+            catch { }
             name = name.Trim(); if (name.Length > 32) name = name.Substring(0, 32);
             av = null;
             if (!string.IsNullOrEmpty(img) && img.StartsWith("https://"))
@@ -271,7 +255,6 @@ namespace WatchDog
                 }
             }
         }
-        static string WebUtilityDecode(string s) { return WebUtility.HtmlDecode(s); }
 
         // 后台刷新昵称和头像（loud = 用户点的，失败要说）
         void SteamRefresh(bool loud)
@@ -281,8 +264,8 @@ namespace WatchDog
             string id = steamId;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string name = null, err = null; Bitmap av = null;
-                try { FetchSteamProfile(id, out name, out av); } catch (Exception ex) { err = ex.Message; }
+                string name = null, err = null; Bitmap av = null; int lvl = -1;
+                try { FetchSteamProfile(id, out name, out av, out lvl); } catch (Exception ex) { err = ex.Message; }
                 try
                 {
                     BeginInvoke((Action)delegate
@@ -290,7 +273,7 @@ namespace WatchDog
                         steamBusy = false;
                         if (err == null && steamId == id)
                         {
-                            steamName = name; steamAt = DateTime.Now;
+                            steamName = name; steamLevel = lvl; steamAt = DateTime.Now;
                             if (av != null) { SetSteamAvatar(av); av = null; try { steamAvatar.Save(SteamAvatarPath, System.Drawing.Imaging.ImageFormat.Png); } catch { } }
                             SaveProfile();
                         }
@@ -301,6 +284,21 @@ namespace WatchDog
                 }
                 catch { if (av != null) av.Dispose(); }
             });
+        }
+
+        // 名字后面的 Steam 等级：圆圈 + 数字，颜色按十位数（和 Steam 上的等级圈配色接近）
+        static readonly Color[] SteamLvColors = { Color.FromArgb(155, 155, 155), Color.FromArgb(201, 55, 55), Color.FromArgb(222, 109, 36), Color.FromArgb(222, 192, 36),
+            Color.FromArgb(92, 184, 48), Color.FromArgb(56, 140, 220), Color.FromArgb(150, 86, 210), Color.FromArgb(214, 72, 160), Color.FromArgb(150, 100, 60), Color.FromArgb(196, 168, 120) };
+        void PaintSteamLevel(Graphics g, int x, int y)
+        {
+            if (!SteamOn || steamLevel < 0) return;
+            string t = steamLevel.ToString();
+            int d = Math.Max(22, TextRenderer.MeasureText(t, fCNb).Width + 6);
+            Color c = SteamLvColors[(steamLevel / 10) % 10];
+            System.Drawing.Drawing2D.SmoothingMode sm = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (Pen p = new Pen(c, 2)) g.DrawEllipse(p, x + 1, y + 1, d - 2, 20);
+            g.SmoothingMode = sm;
+            Txt(g, t, fCNb, cText, x, y, d, 22, tfC);
         }
 
         // 右上角徽章

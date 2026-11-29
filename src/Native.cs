@@ -395,12 +395,22 @@ namespace WatchDog
     class BufferedListView : ListView
     {
         public BufferedListView() { DoubleBuffered = true; }
-        public event EventHandler Scrolled;   // 用户滚了列表（滚轮或拖滚动条）
+        public event EventHandler Scrolled;      // 用户拖了滚动条
+        public event Action<int, bool> Wheeled;  // 滚轮：方向（> 0 往上）、列表是否真的滚动了（没动 = 已经到顶 / 到底）
+        int TopIndex() { try { ListViewItem t = TopItem; return t == null ? -1 : t.Index; } catch { return -1; } }
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x14) { m.Result = (IntPtr)1; return; }   // WM_ERASEBKGND
+            if (m.Msg == 0x20A && Wheeled != null)   // WM_MOUSEWHEEL
+            {
+                int before = TopIndex();
+                base.WndProc(ref m);
+                int delta = (short)(((long)m.WParam >> 16) & 0xFFFF);
+                Wheeled(delta, TopIndex() != before);
+                return;
+            }
             base.WndProc(ref m);
-            if ((m.Msg == 0x20A || m.Msg == 0x115) && Scrolled != null) Scrolled(this, EventArgs.Empty);   // WM_MOUSEWHEEL / WM_VSCROLL
+            if (m.Msg == 0x115 && Scrolled != null) Scrolled(this, EventArgs.Empty);   // WM_VSCROLL
         }
     }
 

@@ -88,8 +88,7 @@ namespace WatchDog
             const int w = 760, rx = 22, rowH = 60, secH = 44, secGap = 10;
             int rw = w - 2 * rx;
             List<KeyValuePair<string[], List<SetRow>>> groups = new List<KeyValuePair<string[], List<SetRow>>>();
-            string msg = "";
-            Action<string> say = null;
+            Action<string> say = null;   // 操作结果不再在窗口左下角显示提示；只有失败才弹框
             groups.Add(new KeyValuePair<string[], List<SetRow>>(new[] { "启动与后台", "关掉窗口、重启电脑以后，WatchCat 也能继续帮你看着" }, new List<SetRow> {
                 new SetRow { Kind = "toggle", Title = "开机自动启动", Sub = () => "登录 Windows 后自动在托盘里打开，在后台记录内存走势", Get = AutoStartOn,
                     Toggle = () => { bool on = !AutoStartOn(); say(SetAutoStart(on) ? (on ? "已开启：下次登录 Windows 时自动在托盘里打开" : "已关闭开机自动启动") : "没能写入启动项"); } },
@@ -125,7 +124,7 @@ namespace WatchDog
             BufferedPanel body;
             using (Form f = NewWindow("SETTINGS", "设置", w, h, out body))
             {
-                say = m => { msg = m; body.Invalidate(); };
+                say = m => { if (m.StartsWith("没能")) Say(m); body.Invalidate(); };
                 List<SetRow> all = groups.SelectMany(gr => gr.Value).ToList();
                 Func<SetRow, Rectangle> swRect = r => new Rectangle(w - rx - 16 - 52, r.Y + (rowH - 26) / 2, 52, 26);
                 Func<int, SetRow, Rectangle> themeRect = (k, r) => new Rectangle(w - rx - 16 - (Themes.Length - k) * 84 + 6, r.Y + (rowH - 26) / 2, 78, 26);
@@ -193,7 +192,6 @@ namespace WatchDog
                             Txt(g, "×" + petScale.ToString("0.0"), fTagB, cCyan, s0.X - 56, s0.Y, 50, s0.Height, tfR);
                         }
                     }
-                    Txt(g, msg, fCN, cYellow, rx, h - 92, rw, 20);
                 };
                 body.MouseMove += (sd, e) =>
                 {
