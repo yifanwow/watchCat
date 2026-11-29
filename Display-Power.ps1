@@ -19,6 +19,11 @@ function Log($m) {
 $s = Get-Service $svc -ErrorAction SilentlyContinue
 if (-not $s) { exit }   # 没装 NVIDIA App
 
+# 标记早于这次开机：重启电脑时服务已经按"自动"重新启动了，旧标记作废（否则下次亮屏会多记一条"已恢复"）
+if (Test-Path $flag) {
+    try { $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; if ((Get-Item $flag).LastWriteTime -lt $boot) { Remove-Item $flag -Force; Log '开机后清掉了重启前留下的暂停标记' } } catch { }
+}
+
 if ($Test) { $next = if ($Test -eq 'off') { 1 } else { 0 } }
 else {
     $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 566 } -MaxEvents 1 -ErrorAction SilentlyContinue
