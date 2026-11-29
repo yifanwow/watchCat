@@ -286,19 +286,16 @@ namespace WatchDog
             });
         }
 
-        // 名字后面的 Steam 等级：圆圈 + 数字，颜色按十位数（和 Steam 上的等级圈配色接近）
-        static readonly Color[] SteamLvColors = { Color.FromArgb(155, 155, 155), Color.FromArgb(201, 55, 55), Color.FromArgb(222, 109, 36), Color.FromArgb(222, 192, 36),
-            Color.FromArgb(92, 184, 48), Color.FromArgb(56, 140, 220), Color.FromArgb(150, 86, 210), Color.FromArgb(214, 72, 160), Color.FromArgb(150, 100, 60), Color.FromArgb(196, 168, 120) };
+        // 名字后面的 Steam 等级：和右上角 STEAM 徽章同一套平行四边形样式（Steam 自己的等级圈是网页图片，这里不照搬）
         void PaintSteamLevel(Graphics g, int x, int y)
         {
             if (!SteamOn || steamLevel < 0) return;
-            string t = steamLevel.ToString();
-            int d = Math.Max(22, TextRenderer.MeasureText(t, fCNb).Width + 6);
-            Color c = SteamLvColors[(steamLevel / 10) % 10];
-            System.Drawing.Drawing2D.SmoothingMode sm = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (Pen p = new Pen(c, 2)) g.DrawEllipse(p, x + 1, y + 1, d - 2, 20);
-            g.SmoothingMode = sm;
-            Txt(g, t, fCNb, cText, x, y, d, 22, tfC);
+            string t = "LV " + steamLevel;
+            int w = TextRenderer.MeasureText(t, fCNb).Width + 18;
+            Rectangle r = new Rectangle(x, y + 3, w, 18);
+            PointF[] p = { new PointF(r.X + 7, r.Y), new PointF(r.Right, r.Y), new PointF(r.Right - 7, r.Bottom), new PointF(r.X, r.Bottom) };
+            g.DrawPolygon(pCyanThin, p);
+            Txt(g, t, fCNb, cCyan, r.X, r.Y - 1, r.Width, r.Height + 2, tfC);
         }
 
         // 右上角徽章
