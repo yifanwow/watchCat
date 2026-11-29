@@ -35,22 +35,16 @@ namespace WatchDog
         }
 
         // 滚轮：重点监控已经到底还往下滚 → 换到下面的列表；下面的列表已经到顶还往上滚 → 换到重点监控
-        // 防抖：一次连续滚动（两下之间不超过 WheelGapMs）里，靠"滚到尽头"切换过一次焦点之后，这次滚动就不再改变折叠，
-        // 等用户停一下再滚才重新算。否则切换动画里上面的列表变矮、又能滚了，会被当成"又在滚上面"而弹回去
-        DateTime watchSwitched, lastWheel;
-        bool wheelHeld;
-        const int WheelGapMs = 450;
+        // 防抖：只在折叠 / 展开动画进行中不响应滚轮（动画里上面的列表变矮、又能滚了，会被误判成"又在滚上面"而弹回去）；
+        // 动画一结束就恢复正常，用户一直滚也能继续切到上一个 / 下一个列表
         void WatchWheel(bool top, int delta, bool moved)
         {
-            DateTime now = DateTime.Now;
-            bool sameGesture = (now - lastWheel).TotalMilliseconds < WheelGapMs;
-            lastWheel = now; watchTouch = now;
-            if (wheelHeld && sameGesture) return;
-            wheelHeld = false;
-            if (!moved && (now - watchSwitched).TotalMilliseconds > 400)
+            watchTouch = DateTime.Now;
+            if (watchAnimT.Enabled) return;
+            if (!moved)
             {
-                if (top && delta < 0) { if (!watchLock && watchFold != 2) { SetWatchFold(2); wheelHeld = true; } lv.Focus(); return; }
-                if (!top && delta > 0) { if (!watchLock && watchFold != 1 && lvG.Items.Count > 0) { SetWatchFold(1); wheelHeld = true; } lvG.Focus(); return; }
+                if (top && delta < 0) { if (!watchLock && watchFold != 2) SetWatchFold(2); lv.Focus(); return; }
+                if (!top && delta > 0) { if (!watchLock && watchFold != 1 && lvG.Items.Count > 0) SetWatchFold(1); lvG.Focus(); return; }
             }
             if (moved) WatchActivity(top ? 1 : 2);
         }
@@ -66,7 +60,7 @@ namespace WatchDog
 
         void SetWatchFold(int m)
         {
-            watchFold = m; watchSwitched = DateTime.Now;
+            watchFold = m;
             watchIdleT.Enabled = m != 0;
             LayoutWatchBox(lvG.Items.Count);
             watchHead.Invalidate();
