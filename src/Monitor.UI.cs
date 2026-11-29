@@ -44,10 +44,10 @@ namespace WatchDog
         {
             if (fCN == null)
             {
-                fCN = Keep(new Font("Microsoft YaHei UI", 9)); fCNb = Keep(new Font("Microsoft YaHei UI", 9, FontStyle.Bold));
-                fCNbig = Keep(new Font("Microsoft YaHei UI", 12, FontStyle.Bold)); fTagB = Keep(new Font("Bahnschrift SemiBold SemiConden", 10));
-                fNum = Keep(new Font("Bahnschrift SemiBold", 20)); fNumBig = Keep(new Font("Bahnschrift SemiBold", 26)); fNumS = Keep(new Font("Bahnschrift SemiBold", 17));
-                fHead = Keep(new Font("Bahnschrift SemiBold", 18)); fSmall = Keep(new Font("Bahnschrift", 8.5f)); fMono = Keep(new Font("Consolas", 8.5f));
+                fCN = Keep(Dpi.F("Microsoft YaHei UI", 9)); fCNb = Keep(Dpi.F("Microsoft YaHei UI", 9, FontStyle.Bold));
+                fCNbig = Keep(Dpi.F("Microsoft YaHei UI", 12, FontStyle.Bold)); fTagB = Keep(Dpi.F("Bahnschrift SemiBold SemiConden", 10));
+                fNum = Keep(Dpi.F("Bahnschrift SemiBold", 20)); fNumBig = Keep(Dpi.F("Bahnschrift SemiBold", 26)); fNumS = Keep(Dpi.F("Bahnschrift SemiBold", 17));
+                fHead = Keep(Dpi.F("Bahnschrift SemiBold", 18)); fSmall = Keep(Dpi.F("Bahnschrift", 8.5f)); fMono = Keep(Dpi.F("Consolas", 8.5f));
             }
             bDeep = Keep(new SolidBrush(cDeep)); bCyanDim = Keep(new SolidBrush(Color.FromArgb(38, cCyan))); bRed = Keep(new SolidBrush(cRed));
             bHaz = Keep(new HatchBrush(HatchStyle.WideUpwardDiagonal, cHaz, cBg));   // 警示条
@@ -70,11 +70,20 @@ namespace WatchDog
             }
         }
 
+        // 文字：坐标是逻辑像素。TextRenderer 不认 Graphics 的缩放，所以这里自己把框换算成真实像素
         static void Txt(Graphics g, string s, Font f, Color c, float x, float y, float w, float h, TextFormatFlags flags = tfL)
         {
-            TextRenderer.DrawText(g, s ?? "", f, new Rectangle((int)x, (int)y, (int)w, (int)h), c, flags);
+            float k = Dpi.S;
+            TextRenderer.DrawText(g, s ?? "", f, new Rectangle((int)(x * k), (int)(y * k), (int)(w * k), (int)(h * k)), c, flags);
         }
-        static int TxtW(Graphics g, string s, Font f) { return TextRenderer.MeasureText(g, s, f, new Size(2000, 100), tfL).Width; }
+        static int TxtW(Graphics g, string s, Font f) { return Meas(g, s, f, new Size(2000, 100), tfL).Width; }
+        // 量文字大小：框和结果都是逻辑像素
+        static Size Meas(Graphics g, string s, Font f, Size box, TextFormatFlags flags)
+        {
+            Size m = g != null ? TextRenderer.MeasureText(g, s, f, new Size(Dpi.D(box.Width), Dpi.D(box.Height)), flags) : TextRenderer.MeasureText(s, f, new Size(Dpi.D(box.Width), Dpi.D(box.Height)), flags);
+            return new Size((int)Math.Ceiling(m.Width / Dpi.S), (int)Math.Ceiling(m.Height / Dpi.S));
+        }
+        static int MeasW(string s, Font f) { return Meas(null, s, f, new Size(2000, 100), tfL).Width; }
 
         // 切角多边形（右上大切角，左下小切角）
         static PointF[] CutPoly(float x, float y, float w, float h, float c)
@@ -161,10 +170,11 @@ namespace WatchDog
         {
             Text = "WATCHCAT // 内存 · CPU · 磁盘 监控";
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;   // 屏幕够高就开高一点，右侧栏更宽松
-            // 最小尺寸 1451 × 1029：在 2K 屏上实测再小就会挤（右侧栏、重点监控列表显示不全）。屏幕本身更小时以屏幕为准
-            Size minS = new Size(Math.Min(1451, wa.Width), Math.Min(1029, wa.Height));
+            // 尺寸都是逻辑像素，按缩放比例换算（4K 屏 150% 时 1470 × 1072 → 2205 × 1608）
+            // 最小 1360 × 800（逻辑像素）：1080p 屏 125% 缩放时只有约 1536 × 826，也要放得下；再小标题条和卡片就挤了
+            Size minS = new Size(Math.Min(Dpi.D(1360), wa.Width), Math.Min(Dpi.D(800), wa.Height));
             // 默认尺寸 1470 × 1072：2K 屏上的标准显示尺寸（屏幕更小时以屏幕为准）
-            Size = new Size(Math.Max(minS.Width, Math.Min(1470, wa.Width)), Math.Max(minS.Height, Math.Min(1072, wa.Height))); MinimumSize = minS;
+            Size = new Size(Math.Max(minS.Width, Math.Min(Dpi.D(1470), wa.Width)), Math.Max(minS.Height, Math.Min(Dpi.D(1072), wa.Height))); MinimumSize = minS;
             StartPosition = FormStartPosition.CenterScreen;
             Font = fCN; BackColor = cBg; ForeColor = cText;
             try { formIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = formIcon; } catch { }
@@ -177,7 +187,7 @@ namespace WatchDog
             HandleCreated += capIcon; Shown += capIcon;
 
             // 顶部标题条
-            header = new BufferedPanel(); header.Dock = DockStyle.Top; header.Height = 50;
+            header = new BufferedPanel(); header.Dock = DockStyle.Top; header.Height = Dpi.D(50);
             header.Paint += PaintHeader;
             header.MouseMove += delegate(object s, MouseEventArgs e)
             {
@@ -188,7 +198,7 @@ namespace WatchDog
             header.MouseClick += delegate(object s, MouseEventArgs e) { string url = LinkAt(e.Location); if (url != null) StartShell(url, ""); };
 
             // 四张卡片（点击切换下方走势图）：内存最宽，CPU、磁盘、内核平分剩下的
-            cards = new BufferedPanel(); cards.Dock = DockStyle.Top; cards.Height = 136; cards.BackColor = cBg;
+            cards = new BufferedPanel(); cards.Dock = DockStyle.Top; cards.Height = Dpi.D(136); cards.BackColor = cBg;
             cardMem = NewCard("MEMORY", "内存", "MEM-01 // 0x4D45", "mem");
             cardCpu = NewCard("CPU", "处理器", "CPU-02 // 0x4350", "cpu");
             cardDisk = NewCard("DISK", "磁盘", "DSK-03 // 0x4453", "disk");
@@ -196,17 +206,17 @@ namespace WatchDog
             cardList = new[] { cardMem, cardCpu, cardDisk, cardKernel };
             cards.Resize += delegate
             {
-                int all = cards.ClientSize.Width - 36, wm = (int)(all * 0.4), ws = (all - wm) / 3;
-                cardMem.SetBounds(0, 0, wm, 136);
-                cardCpu.SetBounds(wm + 12, 0, ws, 136);
-                cardDisk.SetBounds(wm + 24 + ws, 0, ws, 136);
-                cardKernel.SetBounds(wm + 36 + 2 * ws, 0, cards.ClientSize.Width - (wm + 36 + 2 * ws), 136);
+                int gap = Dpi.D(12), ch = Dpi.D(136), all = cards.ClientSize.Width - 3 * gap, wm = (int)(all * 0.4), ws = (all - wm) / 3;
+                cardMem.SetBounds(0, 0, wm, ch);
+                cardCpu.SetBounds(wm + gap, 0, ws, ch);
+                cardDisk.SetBounds(wm + 2 * gap + ws, 0, ws, ch);
+                cardKernel.SetBounds(wm + 3 * gap + 2 * ws, 0, cards.ClientSize.Width - (wm + 3 * gap + 2 * ws), ch);
             };
 
             // 右侧栏（从标题条一直到底）：当前用户 / 体检结论（含看门猫，按内容定高度）/ 选中程序（占剩下的）/ 操作。不会出现滚动条
-            side = new Panel(); side.Dock = DockStyle.Right; side.Width = 372; side.BackColor = cBg; side.Padding = new Padding(0, 0, 12, 0);
+            side = new Panel(); side.Dock = DockStyle.Right; side.Width = Dpi.D(372); side.BackColor = cBg; side.Padding = new Padding(0, 0, Dpi.D(12), 0);
             BuildProfile();
-            diag = new BufferedPanel(); diag.Dock = DockStyle.Top; diag.Height = 300; diag.Cursor = Cursors.Hand;
+            diag = new BufferedPanel(); diag.Dock = DockStyle.Top; diag.Height = Dpi.D(300); diag.Cursor = Cursors.Hand;
             diag.Paint += PaintDiag; diag.MouseClick += DiagClick;
             detail = new BufferedPanel(); detail.Dock = DockStyle.Fill;
             detail.Paint += PaintDetail;
@@ -214,7 +224,7 @@ namespace WatchDog
             detail.MouseClick += (sd, me) => { foreach (KeyValuePair<Rectangle, string> kv in detailPicks) if (kv.Key.Contains(me.Location)) { SelectTarget(kv.Value); return; } };
             detail.MouseMove += (sd, me) => { Cursor c = detailPicks.Any(kv => kv.Key.Contains(me.Location)) ? Cursors.Hand : Cursors.Default; if (detail.Cursor != c) detail.Cursor = c; };
             detail.Resize += delegate { LayoutDetailButtons(); };
-            actions = new BufferedPanel(); actions.Dock = DockStyle.Bottom; actions.Height = 236;   // 画法见 Monitor.ActionsPanel.cs
+            actions = new BufferedPanel(); actions.Dock = DockStyle.Bottom; actions.Height = Dpi.D(236);   // 画法见 Monitor.ActionsPanel.cs
             side.Controls.Add(detail);
             side.Controls.Add(Spacer(10));
             side.Controls.Add(diag);
@@ -224,13 +234,20 @@ namespace WatchDog
             side.Controls.Add(actions);
             side.Resize += delegate { LayoutSide(); };
             // 窗口很宽时右侧栏跟着变宽一点（372 → 最多 440），系统名、动作说明这类长文字少被截断
-            Resize += delegate { if (WindowState != FormWindowState.Minimized) { int want = Math.Max(372, Math.Min(440, ClientSize.Width * 21 / 100)); if (side.Width != want) side.Width = want; } };
+            Resize += delegate
+            {
+                if (WindowState == FormWindowState.Minimized) return;
+                int want = Math.Max(Dpi.D(372), Math.Min(Dpi.D(440), ClientSize.Width * 21 / 100)); if (side.Width != want) side.Width = want;
+                // 窗口矮（1080p 屏、125% 缩放）时走势图从 210 降到最低 140，把高度留给下面两个列表
+                int ch = Dpi.D(Math.Max(140, Math.Min(210, 210 - (1030 - Dpi.L(ClientSize.Height)) * 2 / 5)));
+                if (chart != null && chart.Height != ch) chart.Height = ch;
+            };
 
             // 主区域：卡片 + 走势图 + 程序列表
-            Panel main = new Panel(); main.Dock = DockStyle.Fill; main.BackColor = cBg; main.Padding = new Padding(12, 0, 12, 0);
+            Panel main = new Panel(); main.Dock = DockStyle.Fill; main.BackColor = cBg; main.Padding = new Padding(Dpi.D(12), 0, Dpi.D(12), 0);
             BuildList();
             SetupWatchFold();
-            chart = new BufferedPanel(); chart.Dock = DockStyle.Top; chart.Height = 210;   // 走势图在列表上方
+            chart = new BufferedPanel(); chart.Dock = DockStyle.Top; chart.Height = Dpi.D(210);   // 走势图在列表上方
             chart.Paint += PaintChart; chart.MouseClick += ChartClick;
             main.Controls.Add(lv);
             main.Controls.Add(watchBox);
@@ -241,7 +258,7 @@ namespace WatchDog
             lv.BringToFront();
 
             // 底部状态栏
-            status = new BufferedPanel(); status.Dock = DockStyle.Bottom; status.Height = 28;
+            status = new BufferedPanel(); status.Dock = DockStyle.Bottom; status.Height = Dpi.D(28);
             status.Paint += PaintStatus;
 
             Controls.Add(main);
@@ -270,7 +287,7 @@ namespace WatchDog
             foreach (object[] r in linkRects) if (p.X >= (int)r[0] && p.X < (int)r[1]) return (string)r[2];
             return null;
         }
-        Panel Spacer(int h, DockStyle dock = DockStyle.Top) { Panel p = new Panel(); p.Dock = dock; p.Height = h; p.BackColor = cBg; return p; }
+        Panel Spacer(int h, DockStyle dock = DockStyle.Top) { Panel p = new Panel(); p.Dock = dock; p.Height = Dpi.D(h); p.BackColor = cBg; return p; }
 
         // ---------- 标题条 ----------
         // 标题栏用的字母 W 小图标：红黑底、珊瑚红切角框、荧光蓝 W（和最早的程序图标一样）
@@ -311,7 +328,7 @@ namespace WatchDog
         }
         void PaintHeader(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = header.Width, h = header.Height;
+            Graphics g = e.Graphics; int w = header.LW, h = header.LH;
             g.FillRectangle(bBg, 0, 0, w, h);
             Scanlines(g, w, h);
             // 像素猫 logo：按整倍数放大（不糊），48 像素格里猫脸大约占中间 40 × 33
@@ -326,8 +343,10 @@ namespace WatchDog
             else Txt(g, "WATCHCAT", fHead, cRedDim, tx + 2, 7, 200, 34);
             Txt(g, "WATCHCAT", fHead, cCyan, tx, 6, 200, 34);
             Txt(g, "// Which dream is your want", fTagB, cAccent, 152 + dx, 6, 260, 34);
-            // 条形码 + 信号格（条形码每次刷新变一点，像在传数据）
+            // 条形码 + 信号格（条形码每次刷新变一点，像在传数据）。窗口窄（< 1500，比如 1080p 屏 125% 缩放）时省掉，链接往左挪
+            bool deco = w >= 1500;
             int bx = 420 + dx; uint seed = (uint)(tick * 2654435761u);
+            if (deco) {
             for (int i = 0; i < 26; i++)
             {
                 seed = seed * 1103515245u + 12345u; int bw = 1 + (int)((seed >> 16) % 3);
@@ -338,9 +357,10 @@ namespace WatchDog
             int[] sig = { 6, 10, 14, 18, 22 };
             int lit = 3 + tick % 3;
             for (int i = 0; i < sig.Length; i++) g.FillRectangle(i < lit ? bLv[0] : bDim, 534 + dx + i * 7, 36 - sig[i], 4, sig[i]);
+            }
             string selfTxt = string.Format("本窗口 {0:N0} MB · CPU {1:N1}%", selfMB, selfCpu);
             // 两个跳转链接：个人主页 / 软件主页
-            int lx = 596 + dx; List<object[]> lr = new List<object[]>();
+            int lx = (deco ? 596 : 420) + dx; List<object[]> lr = new List<object[]>();
             foreach (string[] k in Links)
             {
                 int lw = TxtW(g, k[0], fTagB) + 30;
@@ -378,7 +398,7 @@ namespace WatchDog
         void PaintCard(object s, PaintEventArgs e)
         {
             BufferedPanel p = (BufferedPanel)s; CardData d = (CardData)p.Tag;
-            Graphics g = e.Graphics; int w = p.Width, h = p.Height;
+            Graphics g = e.Graphics; int w = p.LW, h = p.LH;
             bool active = chartMode == d.Mode;
             Frame(g, w, h, d.Tag, d.Title, active);
             int li = Lx(d.Level);
@@ -438,20 +458,20 @@ namespace WatchDog
         }
         void SetDog(string value, string badge, int level, string sub, double pct)
         {
-            if (SetData(dog, value, badge, level, sub, pct)) diag.Invalidate(new Rectangle(0, DogY, diag.Width, DogH));
+            if (SetData(dog, value, badge, level, sub, pct)) diag.InvalidateL(new Rectangle(0, DogY, diag.LW, DogH));
         }
         void SetChartMode(string mode)
         {
             chartMode = mode;   // 时间范围保持用户上次选的
             foreach (BufferedPanel c in cardList) c.Invalidate();
-            diag.Invalidate(new Rectangle(0, DogY, diag.Width, DogH));
+            diag.InvalidateL(new Rectangle(0, DogY, diag.LW, DogH));
             chart.Invalidate();
         }
 
         // ---------- 体检结论 ----------
         void PaintDiag(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = diag.Width, h = diag.Height;
+            Graphics g = e.Graphics; int w = diag.LW, h = diag.LH;
             Frame(g, w, h, "DIAGNOSIS", "体检结论 · 看门猫", false);
             PaintDog(g, 12, DogY, w - 26, DogH);
             int vy = DogY + DogH + 8;
@@ -491,7 +511,7 @@ namespace WatchDog
             Txt(g, "// 看门猫后台检查趋势", fSmall, cAccent, x, y + 4, w, 14);
             SysRow last = pts[n - 1];
             string lm = string.Format("内存 {0:N1} GB", last.UsedMB / 1024), lc = string.Format("CPU {0:N0}%", last.CpuPct);
-            int wc = TextRenderer.MeasureText(lc, fCN).Width, wm = TextRenderer.MeasureText(lm, fCN).Width;
+            int wc = MeasW(lc, fCN), wm = MeasW(lm, fCN);
             int lx = x + w - wc;
             Txt(g, lc, fCN, cYellow, lx, y + 2, wc, 16);
             using (SolidBrush b = new SolidBrush(cYellow)) g.FillRectangle(b, lx - 12, y + 10, 9, 2);
@@ -599,14 +619,15 @@ namespace WatchDog
         // ---------- 选中的程序 ----------
         void PaintDetail(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = detail.Width, h = detail.Height;
+            Graphics g = e.Graphics; int w = detail.LW, h = detail.LH;
             Frame(g, w, h, "TARGET", "选中的程序", false);
             detailPicks.Clear();
             string name = selected;
             ProcRow r = null;
             if (name == null || !rows.TryGetValue(name, out r))
             {
-                Txt(g, "在左边列表里点选一个程序（或点上面的问题），这里显示它的稳定性、原因和修复方法。右键程序可以让看门猫专门监控它。", fCN, cGray, 14, 40, w - 28, 60, tfW);
+                if (h >= 92) Txt(g, "在左边列表里点一个程序（或点上面的问题），这里显示它的稳定性、原因和修复方法。", fCN, cGray, 14, 40, w - 28, 44, tfW);
+                else if (h >= 62) Txt(g, "在左边列表里点一个程序，查看它的详情", fCN, cGray, 14, 36, w - 28, 20, tfL | TextFormatFlags.EndEllipsis);
                 PaintPicks(g, w, h);
                 return;
             }
@@ -665,7 +686,7 @@ namespace WatchDog
         void PaintPicks(Graphics g, int w, int h)
         {
             detailPicks.Clear();
-            int y = 104, rh = 26, n = (h - 12 - y - 22) / rh;
+            int y = 92, rh = 26, n = (h - 12 - y - 22) / rh;
             if (n < 1) return;
             g.FillRectangle(bDimLine, 14, y, w - 28, 1);
             Txt(g, "// 占用最多 · 点一下查看", fSmall, cAccent, 14, y + 4, w - 28, 14);
@@ -731,13 +752,13 @@ namespace WatchDog
         {
             lv = NewProcList();
             lvG = NewProcList();
-            watchHead = new BufferedPanel(); watchHead.Dock = DockStyle.Top; watchHead.Height = 32; watchHead.Paint += PaintWatchHead;
+            watchHead = new BufferedPanel(); watchHead.Dock = DockStyle.Top; watchHead.Height = Dpi.D(32); watchHead.Paint += PaintWatchHead;
             watchBox = new Panel(); watchBox.Dock = DockStyle.Top; watchBox.Height = 0; watchBox.Visible = false; watchBox.BackColor = cBg;
             // 分割线：按住上下拖，改变重点监控显示几行（至少 3 行，下面的列表也至少留 3 行），记在 settings.json 的 watchRows
-            watchSplit = new BufferedPanel(); watchSplit.Dock = DockStyle.Bottom; watchSplit.Height = 12; watchSplit.Cursor = Cursors.SizeNS;
+            watchSplit = new BufferedPanel(); watchSplit.Dock = DockStyle.Bottom; watchSplit.Height = Dpi.D(12); watchSplit.Cursor = Cursors.SizeNS;
             watchSplit.Paint += (sp, pe) =>
             {
-                Graphics g = pe.Graphics; int w = watchSplit.Width, h = watchSplit.Height;
+                Graphics g = pe.Graphics; int w = watchSplit.LW, h = watchSplit.LH;
                 g.FillRectangle(bBg, 0, 0, w, h);
                 g.FillRectangle(splitHot ? bAcc : bDimLine, 0, h / 2, w, 1);
                 for (int k = -2; k <= 2; k++) g.FillRectangle(splitHot ? bAcc : bDimLine, w / 2 + k * 6 - 1, h / 2 - 3, 2, 2);   // 中间一排小点 = 可以拖
@@ -795,13 +816,13 @@ namespace WatchDog
             if (watchPref < 0) { double wr = Json.Num(ReadSettings(), "watchRows"); watchPref = wr >= 3 ? (int)wr : 4; watchLock = Json.Bool(ReadSettings(), "watchLock"); }
             int room = (watchBox.Visible ? watchBox.Height : 0) + lv.Height;
             int fixedH = watchHead.Height + watchHdrH + 2 + watchSplit.Height;
-            int maxRows = room > 200 ? Math.Max(3, (room - fixedH - watchHdrH - 3 * watchRowH) / Math.Max(1, watchRowH)) : 8;
+            int maxRows = room > Dpi.D(200) ? Math.Max(3, (room - fixedH - watchHdrH - 3 * watchRowH) / Math.Max(1, watchRowH)) : 8;
             watchPref = Math.Max(3, Math.Min(watchPref, maxRows));
             watchShown = Math.Min(n, watchPref);
             if (watchFold == 1)
             {
                 // 下面的列表只留表头，其余都给重点监控（程序不多时全显示出来就够了）
-                int fit = room > 200 ? (room - fixedH - watchHdrH - 6) / Math.Max(1, watchRowH) : n;
+                int fit = room > Dpi.D(200) ? (room - fixedH - watchHdrH - 6) / Math.Max(1, watchRowH) : n;
                 watchShown = Math.Max(watchShown, Math.Min(n, fit));
             }
             int want = !vis ? 0 : watchFold == 2 ? watchHead.Height + watchSplit.Height : fixedH + watchShown * watchRowH;
@@ -812,7 +833,7 @@ namespace WatchDog
         }
         void PaintWatchHead(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = watchHead.Width, h = watchHead.Height;
+            Graphics g = e.Graphics; int w = watchHead.LW, h = watchHead.LH;
             g.FillRectangle(bBg, 0, 0, w, h);
             int n = lvG.Items.Count, au = 0, worst = 0; int[] cnt = new int[3];
             foreach (ListViewItem it in lvG.Items)
@@ -823,7 +844,7 @@ namespace WatchDog
             }
             g.DrawImage(Shield(worst, 24), 0, 3);
             Txt(g, "重点监控", fCNbig, cText, 30, 0, 100, h - 4);
-            int x = 30 + TextRenderer.MeasureText("重点监控", fCNbig).Width + 4;
+            int x = 30 + MeasW("重点监控", fCNbig) + 4;
             // 右上角：折叠开关；它左边是三种状态的个数（彩色小方块 + 个数，0 个的变暗）
             PaintLockButton(g);
             int rx = LockRect().X - 16;
@@ -831,7 +852,7 @@ namespace WatchDog
             for (int i = 2; i >= 0; i--)
             {
                 string num = cnt[i].ToString();
-                int nw = TextRenderer.MeasureText(num, fCNb).Width, lw = TextRenderer.MeasureText(names[i], fCN).Width;
+                int nw = MeasW(num, fCNb), lw = MeasW(names[i], fCN);
                 rx -= nw; Txt(g, num, fCNb, cnt[i] > 0 ? cols[i] : cGray, rx, 2, nw + 4, h - 4);
                 rx -= lw - 4; Txt(g, names[i], fCN, cnt[i] > 0 ? cText : cGray, rx, 2, lw + 4, h - 4);
                 rx -= 12;
@@ -883,9 +904,9 @@ namespace WatchDog
             BufferedListView lv = new BufferedListView();
             lv.Dock = DockStyle.Fill; lv.View = View.Details; lv.FullRowSelect = true; lv.HideSelection = false; lv.MultiSelect = false;
             lv.OwnerDraw = true; lv.BackColor = cRowA; lv.ForeColor = cText; lv.BorderStyle = BorderStyle.None;
-            rowH = new ImageList(); rowH.ImageSize = new Size(1, RowH); lv.SmallImageList = rowH;
+            rowH = new ImageList(); rowH.ImageSize = new Size(1, Dpi.D(RowH)); lv.SmallImageList = rowH;
             object[,] cols = { { "程序", 250 }, { "", 58 }, { "稳定性", 96 }, { "内存", 92 }, { "CPU", 70 }, { "读写", 96 }, { "24 小时 ▸", 128 }, { "判断", 200 } };
-            for (int i = 0; i < cols.GetLength(0); i++) lv.Columns.Add((string)cols[i, 0], (int)cols[i, 1]);
+            for (int i = 0; i < cols.GetLength(0); i++) lv.Columns.Add((string)cols[i, 0], Dpi.D((int)cols[i, 1]));
             lv.DrawColumnHeader += delegate(object s, DrawListViewColumnHeaderEventArgs e)
             {
                 Graphics g = e.Graphics; Rectangle r = e.Bounds;
@@ -1047,7 +1068,7 @@ namespace WatchDog
                     if (rtag != null) { tag = rtag; ml = ResLevel(name); }
                     bool big = rtag == null && ml <= 0 && pr != null && pr.PrivMB >= BigMB;   // 没问题但占用大：单独一种标签（不算问题，不改背景色）
                     if (big) tag = "占用大";
-                    Size ts = TextRenderer.MeasureText(g, tag, fCNb, new Size(200, 30), tfL);
+                    Size ts = Meas(g, tag, fCNb, new Size(200, 30), tfL);
                     Rectangle pill = new Rectangle(r.X + 8, r.Y + (r.Height - 22) / 2, Math.Min(r.Width - 16, ts.Width + 16), 22);
                     PointF[] poly = CutPoly(pill.X, pill.Y, pill.Width, pill.Height, 6);
                     g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1082,7 +1103,7 @@ namespace WatchDog
             int k = (int)Math.Round((scale - 0.8) / 0.1);
             k = Math.Max(0, Math.Min(4, k));
             float[] pt = { 8f, 8.5f, 9f, 9.75f, 10.5f };   // 文字缩放比图标温和一些：太小的雅黑粗体看不清
-            if (nameFonts[k] == null) nameFonts[k] = Keep(new Font("Microsoft YaHei UI", pt[k], FontStyle.Bold));
+            if (nameFonts[k] == null) nameFonts[k] = Keep(Dpi.F("Microsoft YaHei UI", pt[k], FontStyle.Bold));
             return nameFonts[k];
         }
         int sparkHours = 24;   // 走势小图看多久：点列标题在 3 / 12 / 24 小时之间切换
@@ -1120,7 +1141,7 @@ namespace WatchDog
         {
             int n = l.Columns.Count, sum = 0;
             for (int i = 0; i < n - 1; i++) sum += l.Columns[i].Width;
-            int want = Math.Max(100, l.ClientSize.Width - sum - 2);
+            int want = Math.Max(Dpi.D(100), l.ClientSize.Width - sum - 2);
             if (l.Columns[n - 1].Width != want) l.Columns[n - 1].Width = want;
         }
         void FitColumns()
@@ -1133,7 +1154,7 @@ namespace WatchDog
                 if (k > marks) marks = k;
             }
             int markW = marks == 0 ? 12 : 16 + marks * 18 + (marks - 1) * 6;
-            int avail = lv.ClientSize.Width - 2 - markW;
+            int avail = Dpi.L(lv.ClientSize.Width) - 2 - markW;
             // 只在列表宽度或标记数变了时重算：每 5 秒刷新都重算的话，用户手动拖过的列宽会被马上改回去
             string key = avail + "|" + markW;
             if (key == fitKey) return;
@@ -1153,7 +1174,7 @@ namespace WatchDog
             }
             else w[7] = Math.Max(ColMin[7], w[7] + extra);
             foreach (ListView l in new ListView[] { lv, lvG })
-                if (l != null) for (int c = 0; c < ColCount; c++) if (l.Columns[c].Width != w[c]) l.Columns[c].Width = w[c];
+                if (l != null) for (int c = 0; c < ColCount; c++) if (l.Columns[c].Width != Dpi.D(w[c])) l.Columns[c].Width = Dpi.D(w[c]);
         }
 
         // ---------- 走势图：内存 / CPU / 磁盘 / 看门猫 / 选中的程序 ----------
@@ -1289,7 +1310,7 @@ namespace WatchDog
         }
         void PaintChart(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = chart.Width, h = chart.Height;
+            Graphics g = e.Graphics; int w = chart.LW, h = chart.LH;
             g.FillRectangle(bBg, 0, 0, w, h);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             PointF[] poly = CutPoly(0.5f, 0.5f, w - 1.5f, h - 2, 16);
@@ -1431,7 +1452,7 @@ namespace WatchDog
         // ---------- 状态栏 ----------
         void PaintStatus(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = status.Width, h = status.Height;
+            Graphics g = e.Graphics; int w = status.LW, h = status.LH;
             g.FillRectangle(bBg, 0, 0, w, h);
             g.DrawLine(pAccDim, 0, 0, w, 0);
             g.FillRectangle(bHaz, 12, 9, 22, 10);
@@ -1444,7 +1465,7 @@ namespace WatchDog
         Button NewBtn(Control parent, string text, int x, int y, int w, EventHandler onClick, bool primary)
         {
             Button b = new Button();
-            b.Text = text; b.SetBounds(x, y, w, 28);
+            b.Text = text; b.SetBounds(Dpi.D(x), Dpi.D(y), Dpi.D(w), Dpi.D(28));
             b.FlatStyle = FlatStyle.Flat; b.Font = fCNb; b.Cursor = Cursors.Hand;
             b.BackColor = primary ? cPrimary : cPanel;
             b.ForeColor = primary ? cText : cAccent;
@@ -1494,9 +1515,9 @@ namespace WatchDog
         void LayoutDetailButtons()
         {
             if (btnPrimary == null) return;
-            int y = Math.Max(184, detail.Height - 42);
-            foreach (Button b in new[] { btnPrimary, btnKill, btnOpen }) if (b.Top != y) b.Top = y;
-            foreach (Button b in new[] { btnAnalyze, btnCapture, btnReport }) if (b.Top != y - 34) b.Top = y - 34;
+            int y = Math.Max(184, detail.LH - 42), y1 = Dpi.D(y), y2 = Dpi.D(y - 34);
+            foreach (Button b in new[] { btnPrimary, btnKill, btnOpen }) if (b.Top != y1) b.Top = y1;
+            foreach (Button b in new[] { btnAnalyze, btnCapture, btnReport }) if (b.Top != y2) b.Top = y2;
         }
         // 右侧栏按窗口高度动态分配（操作区固定）：
         //   1. 先保证"选中的程序"的文字不被按钮压住、体检结论至少放得下第一个问题；
@@ -1508,7 +1529,7 @@ namespace WatchDog
         void LayoutSide()
         {
             if (side == null || diag == null || profile == null) return;
-            int avail = side.ClientSize.Height - 10 - 10 - 10 - ActionsBase;
+            int avail = Dpi.L(side.ClientSize.Height) - 10 - 10 - 10 - ActionsBase;
             if (avail <= 0) return;
             int head = DogY + DogH + 8 + 48;
             int diagMin = head + (issues.Count > 0 ? 36 + 24 : 12);
@@ -1535,18 +1556,19 @@ namespace WatchDog
                 sideAnim = new Timer(); sideAnim.Interval = 15;
                 sideAnim.Tick += delegate
                 {
-                    int p = Step(profile.Height, sideProfT), d = Step(diag.Height, sideDiagT), a = Step(actions.Height, sideActT);
+                    int p = Step(Dpi.L(profile.Height), sideProfT), d = Step(Dpi.L(diag.Height), sideDiagT), a = Step(Dpi.L(actions.Height), sideActT);
                     SetSideHeights(p, d, a);
                     if (p == sideProfT && d == sideDiagT && a == sideActT) sideAnim.Stop();
                 };
             }
-            if ((profile.Height != prof || diag.Height != hgt || actions.Height != act) && !sideAnim.Enabled) sideAnim.Start();
+            if ((profile.Height != Dpi.D(prof) || diag.Height != Dpi.D(hgt) || actions.Height != Dpi.D(act)) && !sideAnim.Enabled) sideAnim.Start();
         }
         Timer sideAnim; int sideProfT, sideDiagT, sideActT = ActionsBase;
         // 每帧走剩下距离的 35%（先快后慢），差 2 像素以内直接到位
         static int Step(int cur, int target) { int d = target - cur; return Math.Abs(d) <= 2 ? target : cur + (int)Math.Round(d * 0.35); }
         void SetSideHeights(int prof, int hgt, int act)
         {
+            prof = Dpi.D(prof); hgt = Dpi.D(hgt); act = Dpi.D(act);   // 传进来的是逻辑像素
             if (profile.Height == prof && diag.Height == hgt && actions.Height == act) return;
             side.SuspendLayout();
             if (actions.Height != act) actions.Height = act;
@@ -1558,7 +1580,7 @@ namespace WatchDog
         int DetailNeed()
         {
             ProcRow r;
-            if (selected == null || !rows.TryGetValue(selected, out r)) return 104;
+            if (selected == null || !rows.TryGetValue(selected, out r)) return 96;
             int top;
             if (hitByTarget.ContainsKey(selected)) top = 200;
             else if (resIssues.ContainsKey(selected)) top = 204;

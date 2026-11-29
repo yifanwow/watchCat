@@ -13,10 +13,12 @@ namespace WatchDog
     partial class Monitor
     {
         // ---------- 通用：窗口外壳 ----------
+        // 屏幕可用高度（逻辑像素，减掉标题栏）：窗口不要比这个高（1080p 屏 125% 缩放时只有约 786）
+        int ScreenLH() { Rectangle wa = Screen.FromControl(this).WorkingArea; return Dpi.L(wa.Height) - 40; }
         Form NewWindow(string tag, string title, int w, int h, out BufferedPanel body)
         {
             Form f = new Form();
-            f.Text = "WATCHCAT // " + title; f.ClientSize = new Size(w, h);
+            f.Text = "WATCHCAT // " + title; f.ClientSize = new Size(Dpi.D(w), Dpi.D(h));   // w / h 是逻辑像素
             f.StartPosition = Visible && WindowState != FormWindowState.Minimized ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
             f.FormBorderStyle = FormBorderStyle.FixedSingle; f.MaximizeBox = false; f.MinimizeBox = false; f.ShowInTaskbar = false;
             f.BackColor = cBg; f.ForeColor = cText; f.Font = fCN; f.KeyPreview = true;
@@ -34,7 +36,7 @@ namespace WatchDog
                 f.Shown += delegate { Program.Snapshot(f, file, null); f.Close(); };
             }
             BufferedPanel p = new BufferedPanel(); p.Dock = DockStyle.Fill; p.BackColor = cBg;
-            p.Paint += (s, e) => Frame(e.Graphics, p.Width, p.Height, tag, title, false);
+            p.Paint += (s, e) => Frame(e.Graphics, p.LW, p.LH, tag, title, false);
             f.Controls.Add(p);
             body = p;
             return f;
@@ -84,11 +86,11 @@ namespace WatchDog
         BufferedListView NewList(Control parent, Rectangle bounds, object[,] cols, Func<ListViewItem, int, Color> color)
         {
             BufferedListView l = new BufferedListView();
-            l.Bounds = bounds; l.View = View.Details; l.FullRowSelect = true; l.HideSelection = false; l.MultiSelect = false;
+            l.Bounds = Dpi.D(bounds); l.View = View.Details; l.FullRowSelect = true; l.HideSelection = false; l.MultiSelect = false;
             l.OwnerDraw = true; l.BackColor = cRowA; l.ForeColor = cText; l.BorderStyle = BorderStyle.None; l.Font = fCN;
-            ImageList rh = new ImageList(); rh.ImageSize = new Size(1, 28); l.SmallImageList = rh;
+            ImageList rh = new ImageList(); rh.ImageSize = new Size(1, Dpi.D(28)); l.SmallImageList = rh;
             l.Disposed += delegate { rh.Dispose(); };
-            for (int i = 0; i < cols.GetLength(0); i++) l.Columns.Add((string)cols[i, 0], (int)cols[i, 1]);
+            for (int i = 0; i < cols.GetLength(0); i++) l.Columns.Add((string)cols[i, 0], Dpi.D((int)cols[i, 1]));
             l.DrawColumnHeader += (s, e) =>
             {
                 e.Graphics.FillRectangle(bBg, e.Bounds);
@@ -115,7 +117,7 @@ namespace WatchDog
             EventHandler fit = delegate
             {
                 int sum = 0; for (int i = 0; i < l.Columns.Count - 1; i++) sum += l.Columns[i].Width;
-                int want = Math.Max(80, l.ClientSize.Width - sum - 2);
+                int want = Math.Max(Dpi.D(80), l.ClientSize.Width - sum - 2);
                 if (l.Columns.Count > 0 && l.Columns[l.Columns.Count - 1].Width != want) l.Columns[l.Columns.Count - 1].Width = want;
             };
             l.Resize += fit; l.HandleCreated += fit;
@@ -125,7 +127,7 @@ namespace WatchDog
         TextBox NewBox(Control parent, int x, int y, int w, string text)
         {
             TextBox t = new TextBox();
-            t.SetBounds(x, y, w, 26); t.Text = text ?? "";
+            t.SetBounds(Dpi.D(x), Dpi.D(y), Dpi.D(w), Dpi.D(26)); t.Text = text ?? "";
             t.BackColor = cInput; t.ForeColor = cCyan; t.BorderStyle = BorderStyle.FixedSingle; t.Font = fCNb;
             parent.Controls.Add(t);
             return t;
@@ -137,7 +139,7 @@ namespace WatchDog
         {
             const int w = 500;
             int th;
-            using (Graphics g = CreateGraphics()) th = TextRenderer.MeasureText(g, msg, fCN, new Size(w - 48, 4000), tfW).Height;
+            using (Graphics g = CreateGraphics()) th = Meas(g, msg, fCN, new Size(w - 48, 4000), tfW).Height;
             th = Math.Min(th, 520);
             int ch = 46 + th + (input != null ? 42 : 0) + 62;
             BufferedPanel body;

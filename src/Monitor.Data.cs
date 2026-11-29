@@ -789,7 +789,11 @@ namespace WatchDog
                 if (path != null && File.Exists(path))
                 {
                     if (HasOwnIcon(path))
-                        try { using (Icon ico = Icon.ExtractAssociatedIcon(path)) bmp = ico.ToBitmap(); }   // 图标句柄立即释放，只留位图
+                        try
+                        {
+                            if (Dpi.S > 1.05f) bmp = Native.ExeIcon(path, Dpi.D(32));   // 高 DPI：直接取放大后的尺寸
+                            if (bmp == null) using (Icon ico = Icon.ExtractAssociatedIcon(path)) bmp = ico.ToBitmap();   // 图标句柄立即释放，只留位图
+                        }
                         catch { bmp = null; }
                     else bmp = AppxLogo(path);   // exe 里没图标：商店应用从应用包里找标志
                 }

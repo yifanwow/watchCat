@@ -292,7 +292,7 @@ namespace WatchDog
             Rectangle sr = SteamBadgeRect(w);
             if (!SteamOn || steamLevel < 0 || steamBusy) return sr.X;
             string t = "LV " + steamLevel;
-            int bw = TextRenderer.MeasureText(t, fCNb).Width + 16;
+            int bw = MeasW(t, fCNb) + 16;
             Rectangle r = new Rectangle(sr.X - bw + 2, sr.Y, bw, sr.Height);   // 和 STEAM 徽章的斜边留 2 px 缝，看起来是一组
             PointF[] p = { new PointF(r.X + 8, r.Y), new PointF(r.Right - 4, r.Y), new PointF(r.Right - 12, r.Bottom - 1), new PointF(r.X, r.Bottom - 1) };
             g.DrawPolygon(pCyanThin, p);

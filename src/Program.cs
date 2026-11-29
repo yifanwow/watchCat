@@ -41,6 +41,8 @@ namespace WatchDog
             bool selfTest = a.ContainsKey("selftest");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // 缩放比例：跟系统 DPI 走；自测可以用 --scale 1.5 在普通屏幕上模拟 150% 缩放（截图看 4K 屏的效果）
+            float sc; Dpi.Init(selfTest && float.TryParse(Get(a, "scale", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sc) ? sc : 0);
 
             if (selfTest) return SelfTest(a, toolDir, dataDir);
             // --exit：让正在运行的 WatchDog 存好数据后退出（重新编译前用）

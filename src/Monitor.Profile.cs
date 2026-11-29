@@ -24,7 +24,7 @@ namespace WatchDog
         DateTime lastDiskInfo = DateTime.MinValue;
         const int ProfileH = 180, ProfileMini = 120, ProfileBig = 236, ProfileMax = 290, AvX = 14, AvY = 36;   // 窗口矮时收起 CPU / 显卡 / 内存那几行；高时放大
         // 放大的程度 0..1（180 → 236 之间），头像 72 → 100，旁边每行间距 18 → 20，并多出"屏幕""看门猫"两行
-        float ProfileGrow { get { return profile == null ? 0 : Math.Max(0, Math.Min(1, (profile.Height - ProfileH) / (float)(ProfileBig - ProfileH))); } }
+        float ProfileGrow { get { return profile == null ? 0 : Math.Max(0, Math.Min(1, (profile.LH - ProfileH) / (float)(ProfileBig - ProfileH))); } }
         int AvS { get { return 72 + (int)Math.Round(28 * ProfileGrow); } }
         string screenTxt = "", fixTxt = "";   // 屏幕、修复次数：和磁盘一起每 10 分钟更新
 
@@ -33,7 +33,7 @@ namespace WatchDog
 
         void BuildProfile()
         {
-            profile = new BufferedPanel(); profile.Dock = DockStyle.Top; profile.Height = ProfileH; profile.Cursor = Cursors.Hand;
+            profile = new BufferedPanel(); profile.Dock = DockStyle.Top; profile.Height = Dpi.D(ProfileH); profile.Cursor = Cursors.Hand;
             profile.Paint += PaintProfile; profile.MouseClick += ProfileClick;
         }
 
@@ -155,7 +155,7 @@ namespace WatchDog
         void ProfileClick(object s, MouseEventArgs e)
         {
             // 右上角 Steam 徽章；登录了 Steam 时点头像 / 名字也是 Steam 菜单（头像和昵称跟着 Steam）
-            if (!demoMode && (SteamBadgeRect(profile.Width).Contains(e.Location) || (SteamOn && e.Y >= AvY && e.Y < AvY + AvS && e.X >= AvX && e.X < profile.Width - 110)))
+            if (!demoMode && (SteamBadgeRect(profile.LW).Contains(e.Location) || (SteamOn && e.Y >= AvY && e.Y < AvY + AvS && e.X >= AvX && e.X < profile.LW - 110)))
             { SteamClick(e); return; }
             if (e.Button != MouseButtons.Left) return;
             if (e.X >= AvX && e.X < AvX + AvS && e.Y >= AvY && e.Y < AvY + AvS)
@@ -181,7 +181,7 @@ namespace WatchDog
 
         void PaintProfile(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = profile.Width, h = profile.Height;
+            Graphics g = e.Graphics; int w = profile.LW, h = profile.LH;
             Frame(g, w, h, "OPERATOR", "当前用户", false);
             // 头像：切角框 + 扫描线 + 荧光蓝边
             PointF[] cut = CutPoly(AvX, AvY, AvS, AvS, 14);

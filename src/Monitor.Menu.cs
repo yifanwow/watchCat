@@ -123,14 +123,14 @@ namespace WatchDog
         // （系统按自己的文字位置算宽度，不知道图标和说明是我们自己画的，窄的时候文字和说明会叠在一起）
         void FitMenuWidth()
         {
-            int need = 200;
+            int need = Dpi.D(200);   // 菜单按真实像素排（系统按 DPI 放大了字体），留白也按缩放比例放大
             foreach (ToolStripItem it in menu.Items)
             {
                 if (!it.Available) continue;
                 MenuMeta m = it.Tag as MenuMeta;
                 int w;
-                if (m != null && !m.Header) w = 34 + TextRenderer.MeasureText(it.Text, fCN).Width + (string.IsNullOrEmpty(m.Hint) ? 0 : 28 + TextRenderer.MeasureText(m.Hint, fCN).Width) + 18;
-                else w = it.Margin.Horizontal + it.Padding.Horizontal + TextRenderer.MeasureText(it.Text, it.Font).Width + (it.Image != null ? 30 : 0) + 12;
+                if (m != null && !m.Header) w = Dpi.D(34) + TextRenderer.MeasureText(it.Text, fCN).Width + (string.IsNullOrEmpty(m.Hint) ? 0 : Dpi.D(28) + TextRenderer.MeasureText(m.Hint, fCN).Width) + Dpi.D(18);
+                else w = it.Margin.Horizontal + it.Padding.Horizontal + TextRenderer.MeasureText(it.Text, it.Font).Width + (it.Image != null ? Dpi.D(30) : 0) + Dpi.D(12);
                 need = Math.Max(need, w);
             }
             foreach (ToolStripItem it in menu.Items)
@@ -144,7 +144,7 @@ namespace WatchDog
         ToolStripItem Header(string text)
         {
             ToolStripLabel l = new ToolStripLabel("// " + text);
-            l.Font = fCNb; l.ForeColor = cAccent; l.Margin = new Padding(4, 8, 6, 2);   // 中文用雅黑（Bahnschrift 没有中文，会被替换成别的字体）
+            l.Font = fCNb; l.ForeColor = cAccent; l.Margin = new Padding(Dpi.D(4), Dpi.D(8), Dpi.D(6), Dpi.D(2));   // 中文用雅黑（Bahnschrift 没有中文，会被替换成别的字体）
             l.Tag = new MenuMeta { Header = true };
             menu.Items.Add(l);
             return l;
@@ -159,9 +159,9 @@ namespace WatchDog
             protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
             {
                 if (!e.Item.Selected || !e.Item.Enabled) return;
-                Rectangle r = new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height);
+                Rectangle r = new Rectangle(Dpi.D(2), 0, e.Item.Width - Dpi.D(4), e.Item.Height);
                 using (SolidBrush b = new SolidBrush(Theme.MenuSel)) e.Graphics.FillRectangle(b, r);
-                using (SolidBrush b = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(b, 2, 2, 3, e.Item.Height - 4);
+                using (SolidBrush b = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(b, Dpi.D(2), Dpi.D(2), Dpi.D(3), e.Item.Height - Dpi.D(4));
             }
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             {
@@ -169,13 +169,13 @@ namespace WatchDog
                 if (meta != null && !meta.Header && m.fMenuIcon != null)
                 {
                     // 左边图标：画在图片留白的中间
-                    Rectangle ir = new Rectangle(6, 0, 24, e.Item.Height);
+                    Rectangle ir = new Rectangle(Dpi.D(6), 0, Dpi.D(24), e.Item.Height);
                     TextRenderer.DrawText(e.Graphics, meta.Glyph, m.fMenuIcon, ir, meta.Color(), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                     // 文字自己画在图标后面（菜单没有图片留白时，系统不会按左边距把文字往右推）
-                    TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, new Rectangle(34, 0, e.Item.Width - 34, e.Item.Height), e.Item.Enabled ? Theme.Text : Theme.Disabled,
+                    TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, new Rectangle(Dpi.D(34), 0, e.Item.Width - Dpi.D(34), e.Item.Height), e.Item.Enabled ? Theme.Text : Theme.Disabled,
                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                     if (!string.IsNullOrEmpty(meta.Hint))   // 右边说明：贴着菜单右边
-                        TextRenderer.DrawText(e.Graphics, meta.Hint, m.fCN, new Rectangle(0, 0, e.Item.Width - 12, e.Item.Height), Theme.Gray,
+                        TextRenderer.DrawText(e.Graphics, meta.Hint, m.fCN, new Rectangle(0, 0, e.Item.Width - Dpi.D(12), e.Item.Height), Theme.Gray,
                             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                     return;
                 }
@@ -183,7 +183,7 @@ namespace WatchDog
             }
             protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
             {
-                using (Pen p = new Pen(Theme.AccentDim)) e.Graphics.DrawLine(p, 8, e.Item.Height / 2, e.Item.Width - 8, e.Item.Height / 2);
+                using (Pen p = new Pen(Theme.AccentDim)) e.Graphics.DrawLine(p, Dpi.D(8), e.Item.Height / 2, e.Item.Width - Dpi.D(8), e.Item.Height / 2);
             }
             protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }   // 左边留白不单独涂色
         }

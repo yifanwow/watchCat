@@ -160,7 +160,7 @@ namespace WatchDog
                 // ---- 筛选 ----
                 string[,] filters = { { "all", "全部" }, { "fix", "自动处理" }, { "notice", "提醒" }, { "rec", "现场记录" } };
                 List<Button> fbtn = new List<Button>();
-                Panel scroll = new Panel(); scroll.SetBounds(14, listTop, w - 28, h - listTop - 62); scroll.AutoScroll = true; scroll.BackColor = cBg;
+                Panel scroll = new Panel(); scroll.SetBounds(Dpi.D(14), Dpi.D(listTop), Dpi.D(w - 28), Dpi.D(h - listTop - 62)); scroll.AutoScroll = true; scroll.BackColor = cBg;
                 scroll.HandleCreated += delegate { Native.SetWindowTheme(scroll.Handle, "DarkMode_Explorer", null); };
                 body.Controls.Add(scroll);
                 BufferedPanel content = new BufferedPanel(); content.BackColor = cBg;
@@ -181,7 +181,7 @@ namespace WatchDog
                     }
                     scroll.AutoScrollPosition = new Point(0, 0);
                     int vh = scroll.Height - 2;   // 有竖滚动条时给它留出宽度，不出横滚动条
-                    content.SetBounds(0, 0, scroll.Width - (y > vh ? SystemInformation.VerticalScrollBarWidth : 0) - 2, Math.Max(y, vh));
+                    content.SetBounds(0, 0, scroll.Width - (Dpi.D(y) > vh ? SystemInformation.VerticalScrollBarWidth : 0) - 2, Math.Max(Dpi.D(y), vh));
                     hover = -1;
                     content.Invalidate();
                 };
@@ -215,7 +215,7 @@ namespace WatchDog
                 };
                 content.Paint += (s, e) =>
                 {
-                    Graphics g = e.Graphics; int cw = content.Width;
+                    Graphics g = e.Graphics; int cw = content.LW;
                     if (items.Count == 0)
                     {
                         Txt(g, filter == "all" ? "还没有记录。看门猫只在程序超过上限、而且你空闲时才处理。" : "这一类还没有记录。", fCN, cGray, 0, 40, cw, 24, tfC);
@@ -283,7 +283,7 @@ namespace WatchDog
                     }
                 };
                 Func<Point, int> hit = p => { for (int i = 0; i < items.Count; i++) if (items[i] is FixEntry && p.Y >= tops[i] && p.Y < tops[i] + rowH) return i; return -1; };
-                Action<int> redraw = i => { if (i >= 0 && i < tops.Count) content.Invalidate(new Rectangle(0, tops[i], content.Width, rowH)); };
+                Action<int> redraw = i => { if (i >= 0 && i < tops.Count) content.InvalidateL(new Rectangle(0, tops[i], content.LW, rowH)); };
                 content.MouseMove += (s, e) =>
                 {
                     int i = hit(e.Location);
@@ -346,10 +346,10 @@ namespace WatchDog
 
                 // ---- 左边：规则列表 ----
                 BufferedListView lv2 = new BufferedListView();
-                lv2.Bounds = new Rectangle(14, top, lw, ph); lv2.View = View.Details; lv2.FullRowSelect = true; lv2.HideSelection = false; lv2.MultiSelect = false;
+                lv2.Bounds = Dpi.D(new Rectangle(14, top, lw, ph)); lv2.View = View.Details; lv2.FullRowSelect = true; lv2.HideSelection = false; lv2.MultiSelect = false;
                 lv2.OwnerDraw = true; lv2.BackColor = cRowA; lv2.ForeColor = cText; lv2.BorderStyle = BorderStyle.None; lv2.Font = fCN; lv2.HeaderStyle = ColumnHeaderStyle.None;
-                ImageList rh = new ImageList(); rh.ImageSize = new Size(1, rowH); lv2.SmallImageList = rh; lv2.Disposed += delegate { rh.Dispose(); };
-                lv2.Columns.Add("", lw - 4);
+                ImageList rh = new ImageList(); rh.ImageSize = new Size(1, Dpi.D(rowH)); lv2.SmallImageList = rh; lv2.Disposed += delegate { rh.Dispose(); };
+                lv2.Columns.Add("", Dpi.D(lw - 4));
                 lv2.DrawItem += delegate { };
                 lv2.DrawSubItem += (s, e) =>
                 {
@@ -376,7 +376,7 @@ namespace WatchDog
                 };
                 lv2.ItemSelectionChanged += (s, e) => lv2.Invalidate(e.Item.Bounds);
                 lv2.HandleCreated += delegate { Native.SetWindowTheme(lv2.Handle, "DarkMode_Explorer", null); };   // 深色滚动条
-                EventHandler fit = delegate { int want = Math.Max(80, lv2.ClientSize.Width - 1); if (lv2.Columns[0].Width != want) lv2.Columns[0].Width = want; };
+                EventHandler fit = delegate { int want = Math.Max(Dpi.D(80), lv2.ClientSize.Width - 1); if (lv2.Columns[0].Width != want) lv2.Columns[0].Width = want; };
                 lv2.Resize += fit; lv2.HandleCreated += fit;
                 body.Controls.Add(lv2);
 
@@ -429,7 +429,7 @@ namespace WatchDog
                     {
                         Txt(g, sec[i, 0], fCNb, cAccent, x, y, 120, 20);
                         string t = FitLines(g, sec[i, 1], fCN, iw - 110, maxLines[i]);
-                        int th = TextRenderer.MeasureText(g, t, fCN, new Size(iw - 110, 400), tfW).Height;
+                        int th = Meas(g, t, fCN, new Size(iw - 110, 400), tfW).Height;
                         Txt(g, t, fCN, i == 0 ? cCause : cText, x + 110, y, iw - 110, th + 2, tfW);
                         y += Math.Max(20, th) + 12;
                     }

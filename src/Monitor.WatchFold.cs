@@ -110,7 +110,7 @@ namespace WatchDog
         }
 
         // 标题条最右边（列表右上角）的按钮
-        Rectangle LockRect() { return new Rectangle(watchHead.Width - 106, 5, 104, 21); }
+        Rectangle LockRect() { return new Rectangle(watchHead.LW - 106, 5, 104, 21); }
 
         void WatchHeadClick(object s, MouseEventArgs e)
         {

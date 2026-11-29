@@ -58,6 +58,7 @@ namespace WatchDog
             int rowsN = (list.Count + cols - 1) / cols;
             int contentH = Math.Max(cardH, rowsN * (cardH + gap) - gap);
             int viewH = Math.Min(contentH, 4 * (cardH + gap) - gap);
+            viewH = Math.Max(cardH, Math.Min(viewH, ScreenLH() - 150 - 66));   // 屏幕矮时少显示几张卡片，其余滚动
             int h = 150 + viewH + 66;
             BufferedPanel body;
             using (Form f = NewWindow("TARGETED FIX", "专项修复", w, h, out body))
@@ -84,10 +85,10 @@ namespace WatchDog
                     Txt(g, "这些程序都查过根因，会一直慢慢涨。看门猫每 10 分钟检查一次：超过上限、而且你空闲时，只重启出问题的那一小块，再核对是不是都恢复了（灯效、设备、Steam 本身都不动）。",
                         fCN, cGray, 22, 102, w - 44, 40, tfW);
                 };
-                Panel scroll = new Panel(); scroll.SetBounds(14, 150, w - 28, viewH); scroll.AutoScroll = true; scroll.BackColor = cBg;
+                Panel scroll = new Panel(); scroll.SetBounds(Dpi.D(14), Dpi.D(150), Dpi.D(w - 28), Dpi.D(viewH)); scroll.AutoScroll = true; scroll.BackColor = cBg;
                 scroll.HandleCreated += delegate { Native.SetWindowTheme(scroll.Handle, "DarkMode_Explorer", null); };   // 深色滚动条
                 body.Controls.Add(scroll);
-                BufferedPanel content = new BufferedPanel(); content.SetBounds(0, 0, w - 28 - 18, contentH); content.BackColor = cBg;
+                BufferedPanel content = new BufferedPanel(); content.SetBounds(0, 0, Dpi.D(w - 28) - SystemInformation.VerticalScrollBarWidth, Dpi.D(contentH)); content.BackColor = cBg;
                 scroll.Controls.Add(content);
                 content.Paint += (s, e) =>
                 {
@@ -149,15 +150,15 @@ namespace WatchDog
         {
             string key = w + "|" + lines + "|" + s, o;
             if (fitCache.TryGetValue(key, out o)) return o;
-            int lineH = TextRenderer.MeasureText(g, "测", f, new Size(w, 100), tfW).Height, max = lineH * lines;
+            int lineH = Meas(g, "测", f, new Size(w, 100), tfW).Height, max = lineH * lines;
             o = s;
-            if (TextRenderer.MeasureText(g, s, f, new Size(w, 4000), tfW).Height > max)
+            if (Meas(g, s, f, new Size(w, 4000), tfW).Height > max)
             {
                 int lo = 0, hi = s.Length;
                 while (lo < hi)   // 二分找最长的、加上"…"还放得下的前缀
                 {
                     int mid = (lo + hi + 1) / 2;
-                    if (TextRenderer.MeasureText(g, s.Substring(0, mid) + "…", f, new Size(w, 4000), tfW).Height <= max) lo = mid; else hi = mid - 1;
+                    if (Meas(g, s.Substring(0, mid) + "…", f, new Size(w, 4000), tfW).Height <= max) lo = mid; else hi = mid - 1;
                 }
                 o = s.Substring(0, lo).TrimEnd('，', '。', '；', ' ') + "…";
             }

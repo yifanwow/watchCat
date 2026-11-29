@@ -34,6 +34,19 @@ namespace WatchDog
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr h, string app, string id);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, uint[] ids, uint n, uint flags);
+        // 按指定大小取 exe 的第一个图标（高 DPI 屏上取 48 / 64 像素的，放大后不糊）；取不到返回 null
+        public static Bitmap ExeIcon(string file, int size)
+        {
+            IntPtr[] h = new IntPtr[1]; uint[] id = new uint[1];
+            try
+            {
+                if (PrivateExtractIcons(file, 0, size, size, h, id, 1, 0) != 1 || h[0] == IntPtr.Zero) return null;
+                using (Icon ico = Icon.FromHandle(h[0])) return ico.ToBitmap();
+            }
+            catch { return null; }
+            finally { if (h[0] != IntPtr.Zero) DestroyIcon(h[0]); }
+        }
         [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -386,15 +399,72 @@ namespace WatchDog
         }
     }
 
+    // 高 DPI（4K 屏 150% / 200% 缩放）：界面按 100% 缩放时的"逻辑像素"来写，显示时整体乘 S。
+    // 字体按"点"建，系统已经按 DPI 放大；文字用 TextRenderer（GDI）在真实分辨率上画，所以放大后依然清晰。
+    static class Dpi
+    {
+        public static float S = 1f;       // 缩放比例：1 = 100%，1.5 = 150%
+        public static float FontK = 1f;   // 只在自测模拟缩放（--scale）时 ≠ 1：字体额外放大，模拟系统按 DPI 放大字体
+        public static void Init(float forced)
+        {
+            float real = 1f;
+            try { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) real = g.DpiX / 96f; } catch { }
+            if (forced > 0) { S = forced; FontK = forced / real; } else S = real;
+        }
+        public static int D(int v) { return (int)Math.Round(v * S); }
+        public static int D(float v) { return (int)Math.Round(v * S); }
+        public static int L(int v) { return (int)Math.Round(v / S); }
+        public static Rectangle D(Rectangle r) { return new Rectangle(D(r.X), D(r.Y), D(r.Width), D(r.Height)); }
+        public static Font F(string family, float size, FontStyle style = FontStyle.Regular) { return new Font(family, size * FontK, style); }
+        public static MouseEventArgs L(MouseEventArgs e) { return S == 1f ? e : new MouseEventArgs(e.Button, e.Clicks, (int)Math.Floor(e.X / S), (int)Math.Floor(e.Y / S), e.Delta); }
+    }
+
+    // 自绘面板：Paint 里用逻辑像素画（已经乘好 S），鼠标事件的坐标也换成逻辑像素。LW / LH = 逻辑宽高
     class BufferedPanel : Panel
     {
         public BufferedPanel() { DoubleBuffered = true; ResizeRedraw = true; }
+        public int LW { get { return Dpi.L(ClientSize.Width); } }
+        public int LH { get { return Dpi.L(ClientSize.Height); } }
+        public void InvalidateL(Rectangle r) { Invalidate(Dpi.D(r)); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Dpi.S != 1f) e.Graphics.ScaleTransform(Dpi.S, Dpi.S);
+            base.OnPaint(e);
+        }
+        protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(Dpi.L(e)); }
+        protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(Dpi.L(e)); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(Dpi.L(e)); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(Dpi.L(e)); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(Dpi.L(e)); }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(Dpi.L(e)); }
     }
 
     // 列表：跳过系统默认的"先擦背景"，背景在双缓冲里和各行一起画好，一次显示，不闪
     class BufferedListView : ListView
     {
         public BufferedListView() { DoubleBuffered = true; }
+        // 自绘的格子 / 表头也用逻辑像素画（鼠标事件不换算：列表自己的点选按真实像素算）
+        static Rectangle LR(Rectangle r) { float s = Dpi.S; return new Rectangle((int)Math.Round(r.X / s), (int)Math.Round(r.Y / s), (int)Math.Round(r.Right / s) - (int)Math.Round(r.X / s), (int)Math.Round(r.Bottom / s) - (int)Math.Round(r.Y / s)); }
+        protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
+        {
+            if (Dpi.S == 1f) { base.OnDrawSubItem(e); return; }
+            System.Drawing.Drawing2D.GraphicsState st = e.Graphics.Save();
+            e.Graphics.ScaleTransform(Dpi.S, Dpi.S);
+            DrawListViewSubItemEventArgs l = new DrawListViewSubItemEventArgs(e.Graphics, LR(e.Bounds), e.Item, e.SubItem, e.ItemIndex, e.ColumnIndex, e.Header, e.ItemState);
+            base.OnDrawSubItem(l);
+            e.Graphics.Restore(st);
+            e.DrawDefault = l.DrawDefault;
+        }
+        protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
+        {
+            if (Dpi.S == 1f) { base.OnDrawColumnHeader(e); return; }
+            System.Drawing.Drawing2D.GraphicsState st = e.Graphics.Save();
+            e.Graphics.ScaleTransform(Dpi.S, Dpi.S);
+            DrawListViewColumnHeaderEventArgs l = new DrawListViewColumnHeaderEventArgs(e.Graphics, LR(e.Bounds), e.ColumnIndex, e.Header, e.State, e.ForeColor, e.BackColor, e.Font);
+            base.OnDrawColumnHeader(l);
+            e.Graphics.Restore(st);
+            e.DrawDefault = l.DrawDefault;
+        }
         public event EventHandler Scrolled;      // 用户拖了滚动条
         public event Action<int, bool> Wheeled;  // 滚轮：方向（> 0 往上）、列表是否真的滚动了（没动 = 已经到顶 / 到底）
         int TopIndex() { try { ListViewItem t = TopItem; return t == null ? -1 : t.Index; } catch { return -1; } }

@@ -85,7 +85,8 @@ namespace WatchDog
         class SetRow { public string Kind, Title; public Func<string> Sub; public Func<bool> Get; public Action Toggle; public int Y; }
         void ShowSettingsWindow()
         {
-            const int w = 760, rx = 22, rowH = 60, secH = 44, secGap = 10;
+            const int w = 760, rx = 22, secGap = 10;
+            int rowH = 60, secH = 44;
             int rw = w - 2 * rx;
             List<KeyValuePair<string[], List<SetRow>>> groups = new List<KeyValuePair<string[], List<SetRow>>>();
             Action<string> say = null;   // 操作结果不再在窗口左下角显示提示；只有失败才弹框
@@ -117,6 +118,9 @@ namespace WatchDog
                     Toggle = () => { bool on = !petOn; if (pet != null) SetPetOn(on); else { petOn = on; WriteSetting("pet", on); } say(on ? "Fegmi 来了～" : "Fegmi 去休息了（数据照常记录）"); } },
                 new SetRow { Kind = "size", Title = "Fegmi 的大小", Sub = () => "现在 " + petScale.ToString("0.0") + " 倍（1.0 = 主窗口高度的 60%）" },
             }));
+            // 屏幕矮（1080p 屏 125% 缩放）放不下时行距收紧一点
+            int nRows = groups.Sum(gr => gr.Value.Count);
+            if (52 + groups.Count * (secH + secGap) + nRows * rowH + 64 > ScreenLH()) { rowH = 54; secH = 38; }
             int yy = 52;
             List<int> secY = new List<int>();
             foreach (var gr in groups) { secY.Add(yy); yy += secH; foreach (SetRow r in gr.Value) { r.Y = yy; yy += rowH; } yy += secGap; }

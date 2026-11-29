@@ -31,11 +31,11 @@ namespace WatchDog
         {
             foreach (string n in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
             {
-                Font f = new Font(n, size, GraphicsUnit.Point);
+                Font f = new Font(n, size * Dpi.FontK, GraphicsUnit.Point);
                 if (f.Name == n) return Keep(f);
                 f.Dispose();
             }
-            return Keep(new Font("Segoe UI Symbol", size));
+            return Keep(Dpi.F("Segoe UI Symbol", size));
         }
 
         ActTile Tile(int kind, string icon, string label, Action run)
@@ -103,8 +103,8 @@ namespace WatchDog
         void LayoutActions()
         {
             // 右侧栏高度有富余时操作区会变高（236 → 276）：多出来的分给标题下和几排之间的间距，卡片本身不拉伸
-            int ex = Math.Max(0, actions.ClientSize.Height - 236), gp = ex / 4;
-            int x = 14, w = actions.ClientSize.Width - 28, y = 36 + gp;
+            int ex = Math.Max(0, actions.LH - 236), gp = ex / 4;
+            int x = 14, w = actions.LW - 28, y = 36 + gp;
             int wCheck = 104;
             tFixAll.R = new Rectangle(x, y, w - wCheck - 8, 44);
             tCheck.R = new Rectangle(x + w - wCheck, y, wCheck, 44);
@@ -175,7 +175,7 @@ namespace WatchDog
 
         void PaintActions(object s, PaintEventArgs e)
         {
-            Graphics g = e.Graphics; int w = actions.Width, h = actions.Height;
+            Graphics g = e.Graphics; int w = actions.LW, h = actions.LH;
             Frame(g, w, h, "ACTIONS", "操作", false);
             Txt(g, taskInstalled ? "AUTO · 10 MIN" : "AUTO · OFF", fSmall, taskInstalled ? cCyan : cRed, w - 130, 9, 112, 20, tfR);
             for (int i = 0; i < actTiles.Count; i++) DrawTile(g, actTiles[i], i == actHover);

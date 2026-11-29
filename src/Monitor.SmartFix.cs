@@ -420,7 +420,7 @@ namespace WatchDog
                 TextBox limitBox = new TextBox();
                 limitBox.BorderStyle = BorderStyle.FixedSingle; limitBox.BackColor = cInput; limitBox.ForeColor = cText; limitBox.Font = fCNbig;
                 limitBox.Text = ((int)(Math.Ceiling(Math.Max(cur * 1.5, cur + 300) / 100) * 100)).ToString();
-                limitBox.SetBounds(x0 + 92, yLimit + 1, 90, 28);
+                limitBox.SetBounds(Dpi.D(x0 + 92), Dpi.D(yLimit + 1), Dpi.D(90), Dpi.D(28));
                 body.Controls.Add(limitBox);
 
                 body.Paint += (s, e) =>
