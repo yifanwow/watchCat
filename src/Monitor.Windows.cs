@@ -55,6 +55,7 @@ namespace WatchDog
                 case "ignored": ShowIgnoredWindow(); break;
                 case "settings": ShowSettingsWindow(); break;
                 case "wizard": ShowRuleWizard(pick ?? "lghub_agent"); break;
+                case "trimlog": File.WriteAllText(file, "dropped " + TrimDatedLog(pick, DateTime.Now.AddDays(-LogKeepDays))); break;   // 自测：按 30 天裁剪 pick 这个日志，删了几行写进 file
                 case "reportfile": File.WriteAllText(file, WriteReport(pick ?? "lghub_agent")); break;   // 自测：生成问题报告，把报告路径写进 file
                 case "ask": Ask("将结束 lghub_agent（1 个进程）并重新打开：\nC:\\Program Files\\LGHUB\\lghub_agent.exe\n\n这个程序里没保存的内容可能会丢失。确定吗？"); break;
                 case "eco":   // 自测：对 pick 开节能 → 读优先级 → 关节能 → 再读，结果写进 file
