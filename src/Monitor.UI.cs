@@ -1548,6 +1548,7 @@ namespace WatchDog
                 if (trayMenu != null) trayMenu.Dispose();
                 if (menu != null) menu.Dispose();
                 if (rowH != null) rowH.Dispose();
+                DropFallbackIcons();   // 兜底图标（含没在运行的程序）
                 foreach (Bitmap b in icons.Values) if (b != null) b.Dispose();
                 icons.Clear();
                 if (formIcon != null) formIcon.Dispose();

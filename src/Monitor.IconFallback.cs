@@ -151,9 +151,24 @@ namespace WatchDog
             p.CloseFigure(); return p;
         }
 
+        // 没在运行的程序（规则窗口、修复记录里）也给一个兜底图标；单独缓存，最多 80 个
+        Dictionary<string, Bitmap> ghostIcons = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        Bitmap IconOrFallback(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            Bitmap b = GetIcon(name);
+            if (b != null) return b;
+            if (ghostIcons.TryGetValue(name, out b)) return b;
+            if (ghostIcons.Count >= 80) { foreach (Bitmap x in ghostIcons.Values) x.Dispose(); ghostIcons.Clear(); }
+            b = FallbackIcon(name, null); ghostIcons[name] = b;
+            return b;
+        }
+
         // 切换主题：兜底图标按新配色重画（下次取的时候）
         void DropFallbackIcons()
         {
+            foreach (Bitmap x in ghostIcons.Values) x.Dispose();
+            ghostIcons.Clear();
             foreach (string n in fallbackIcons) { Bitmap b; if (icons.TryGetValue(n, out b) && b != null) b.Dispose(); icons.Remove(n); }
             fallbackIcons.Clear();
         }
