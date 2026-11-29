@@ -42,7 +42,11 @@ namespace WatchDog
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             // 缩放比例：跟系统 DPI 走；自测可以用 --scale 1.5 在普通屏幕上模拟 150% 缩放（截图看 4K 屏的效果）
-            float sc; Dpi.Init(selfTest && float.TryParse(Get(a, "scale", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sc) ? sc : 0);
+            // --screen 1920x1032：模拟屏幕可用区域（物理像素），看 1080p 屏上界面怎么等比缩小
+            float sc; Size scr = Size.Empty;
+            string[] sp = selfTest ? Get(a, "screen", "").Split('x') : new string[0];
+            int sw, sh; if (sp.Length == 2 && int.TryParse(sp[0], out sw) && int.TryParse(sp[1], out sh)) scr = new Size(sw, sh);
+            Dpi.Init(selfTest && float.TryParse(Get(a, "scale", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sc) ? sc : 0, scr);
 
             if (selfTest) return SelfTest(a, toolDir, dataDir);
             // --exit：让正在运行的 WatchDog 存好数据后退出（重新编译前用）
@@ -192,6 +196,7 @@ namespace WatchDog
                 if (a.ContainsKey("demo")) form.EnterDemoMode();   // --demo：README 截图用，不显示名字、头像、备注
                 if (a.ContainsKey("ecoshow")) form.EcoMarkForSnapshot(Get(a, "ecoshow", ""));   // --ecoshow 名字：截图时显示节能叶子
                 if (a.ContainsKey("theme")) { form.PreviewTheme(Get(a, "theme", "")); Application.DoEvents(); }   // --theme capricorn：看另一个主题
+                if (a.ContainsKey("height") || a.ContainsKey("width")) form.MinimumSize = Size.Empty;   // 模拟比当前屏幕小的屏幕（最小尺寸那时会按屏幕收窄）
                 if (a.ContainsKey("height")) { form.Height = int.Parse(Get(a, "height", "0")); Application.DoEvents(); }   // --height N：看不同窗口高度下的排版
                 if (a.ContainsKey("width")) { form.Width = int.Parse(Get(a, "width", "0")); Application.DoEvents(); }      // --width N：看宽窗口下的列宽
                 if (sim > 0) form.Simulate(sim, Get(a, "rising", ""), a.ContainsKey("kleak"));

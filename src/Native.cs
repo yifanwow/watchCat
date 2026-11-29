@@ -404,12 +404,25 @@ namespace WatchDog
     static class Dpi
     {
         public static float S = 1f;       // 缩放比例：1 = 100%，1.5 = 150%
-        public static float FontK = 1f;   // 只在自测模拟缩放（--scale）时 ≠ 1：字体额外放大，模拟系统按 DPI 放大字体
-        public static void Init(float forced)
+        public static float FontK = 1f;   // 实际比例 ÷ 系统比例：系统按 DPI 放大字体，界面被压小（或自测模拟 --scale）时字体跟着同比例调
+        // 主窗口最小（也是默认）尺寸，逻辑像素：在这个尺寸下所有信息都放得全（2K 屏 100% 的标准显示）
+        public const int MinW = 1470, MinH = 1072;
+        // forced：自测 --scale；screen：自测 --screen 模拟的屏幕可用区域（物理像素），空 = 真实主屏
+        public static void Init(float forced, Size screen)
         {
             float real = 1f;
             try { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) real = g.DpiX / 96f; } catch { }
-            if (forced > 0) { S = forced; FontK = forced / real; } else S = real;
+            S = forced > 0 ? forced : real;
+            // 屏幕按当前缩放放不下 1470 × 1072（1080p 屏只有约 1920 × 1032，2K 屏 150% 等）：整个界面等比缩小到刚好放得下，
+            // 信息和 2K 屏上一样完整，不会因为窗口矮被挤掉几行；最多缩到 80%，再小字就看不清了，那时窗口按屏幕收窄、布局自己压缩
+            Size wa = screen;
+            if (wa.IsEmpty && forced <= 0) try { wa = Screen.PrimaryScreen.WorkingArea.Size; } catch { }
+            if (!wa.IsEmpty)
+            {
+                float fit = Math.Min((float)wa.Width / MinW, (float)wa.Height / MinH);
+                if (S > fit) S = Math.Max(0.8f, (float)Math.Floor(fit * 100) / 100f);
+            }
+            FontK = S / real;
         }
         public static int D(int v) { return (int)Math.Round(v * S); }
         public static int D(float v) { return (int)Math.Round(v * S); }

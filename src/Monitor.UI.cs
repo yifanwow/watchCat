@@ -169,12 +169,10 @@ namespace WatchDog
         void BuildUI()
         {
             Text = "WATCHCAT // 内存 · CPU · 磁盘 监控";
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;   // 屏幕够高就开高一点，右侧栏更宽松
-            // 尺寸都是逻辑像素，按缩放比例换算（4K 屏 150% 时 1470 × 1072 → 2205 × 1608）
-            // 最小 1360 × 800（逻辑像素）：1080p 屏 125% 缩放时只有约 1536 × 826，也要放得下；再小标题条和卡片就挤了
-            Size minS = new Size(Math.Min(Dpi.D(1360), wa.Width), Math.Min(Dpi.D(800), wa.Height));
-            // 默认尺寸 1470 × 1072：2K 屏上的标准显示尺寸（屏幕更小时以屏幕为准）
-            Size = new Size(Math.Max(minS.Width, Math.Min(Dpi.D(1470), wa.Width)), Math.Max(minS.Height, Math.Min(Dpi.D(1072), wa.Height))); MinimumSize = minS;
+            // 默认尺寸 = 最小尺寸 = 1470 × 1072（逻辑像素，2K 屏上的标准显示尺寸，所有信息都放得全），按缩放比例换算（4K 屏 150% 时 → 2205 × 1608）
+            // 屏幕放不下（1080p 屏 100% 只有约 1920 × 1032，125% 约 1536 × 826）就以屏幕可用区域为准，布局自己压缩，信息仍然完整
+            Size minS = MinWindowSize(Screen.PrimaryScreen.WorkingArea);
+            Size = minS; MinimumSize = minS;
             StartPosition = FormStartPosition.CenterScreen;
             Font = fCN; BackColor = cBg; ForeColor = cText;
             try { formIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = formIcon; } catch { }
@@ -1631,6 +1629,8 @@ namespace WatchDog
                 if (!reallyExit && (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.None)) { e.Cancel = true; HideToTray(); }
             };
         }
+        // 最小（也是默认）窗口尺寸 Dpi.MinW × MinH；小屏幕上 Dpi.Init 已经把界面等比缩小到放得下，这里再按屏幕兜底
+        static Size MinWindowSize(Rectangle wa) { return new Size(Math.Min(Dpi.D(Dpi.MinW), wa.Width), Math.Min(Dpi.D(Dpi.MinH), wa.Height)); }
         void HideToTray()
         {
             Hide();
@@ -1653,6 +1653,7 @@ namespace WatchDog
             BeginInvoke((MethodInvoker)delegate
             {
                 bool max = WindowState == FormWindowState.Maximized;
+                Size minS = MinWindowSize(Screen.FromControl(this).WorkingArea); if (MinimumSize != minS) MinimumSize = minS;   // 换了分辨率 / 屏幕
                 Rectangle cur = max ? RestoreBounds : Bounds;
                 Rectangle nb = OnScreen(cur, Screen.AllScreens.Select(x => x.WorkingArea).ToArray(), Screen.FromPoint(Cursor.Position).WorkingArea);
                 if (nb == cur) return;
