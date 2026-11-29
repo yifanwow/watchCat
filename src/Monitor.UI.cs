@@ -1493,6 +1493,9 @@ namespace WatchDog
             string t = hit != null ? (hit.Rule.FixType == "none" ? "查看建议：" : "修复：") + hit.Rule.FixLabel
                 : selected != null && selected.StartsWith("svc:") ? "重启这个服务" : "重启这个程序";
             SetText(btnPrimary, t);
+            // 没选程序（或选的程序已经退出）时这几个按钮没有对象可用，藏起来，也免得面板矮时被裁掉一半
+            ProcRow sr; bool on = selected != null && rows.TryGetValue(selected, out sr);
+            foreach (Button b in new[] { btnPrimary, btnKill, btnOpen, btnAnalyze, btnCapture, btnReport }) if (b.Visible != on) b.Visible = on;
             LayoutSide();   // 不同程序要显示的内容多少不一样
             SetText(btnReport, selected != null && incidents.ContainsKey(selected) ? "看报告 ●" : "看报告");   // ● = 已经有报告
         }
