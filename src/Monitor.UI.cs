@@ -224,6 +224,7 @@ namespace WatchDog
             // 主区域：卡片 + 走势图 + 程序列表
             Panel main = new Panel(); main.Dock = DockStyle.Fill; main.BackColor = cBg; main.Padding = new Padding(12, 0, 12, 0);
             BuildList();
+            SetupWatchFold();
             chart = new BufferedPanel(); chart.Dock = DockStyle.Top; chart.Height = 210;   // 走势图在列表上方
             chart.Paint += PaintChart; chart.MouseClick += ChartClick;
             main.Controls.Add(lv);
@@ -681,7 +682,14 @@ namespace WatchDog
             };
             watchSplit.MouseEnter += delegate { splitHot = true; watchSplit.Invalidate(); };
             watchSplit.MouseLeave += delegate { if (!splitDrag) { splitHot = false; watchSplit.Invalidate(); } };
-            watchSplit.MouseDown += (sp, me) => { if (me.Button == MouseButtons.Left) { splitDrag = true; splitY = Cursor.Position.Y; splitRows = WatchRowsShown(); } };
+            watchSplit.MouseDown += (sp, me) =>
+            {
+                if (me.Button != MouseButtons.Left) return;
+                // 折叠着时从现在看到的行数开始拖，拖完回到平时的样子
+                if (watchFold != 0) { watchFold = 0; watchIdleT.Enabled = false; watchAnimT.Stop(); watchHead.Invalidate(); }
+                splitDrag = true; splitY = Cursor.Position.Y;
+                splitRows = Math.Max(0, (watchBox.Height - watchHead.Height - watchHdrH - 2 - watchSplit.Height) / Math.Max(1, watchRowH));
+            };
             watchSplit.MouseMove += delegate
             {
                 if (!splitDrag) return;
@@ -721,15 +729,22 @@ namespace WatchDog
             catch { }
             bool vis = n > 0;
             // 显示几行：用户拖出来的（默认 4）；至少 3 行，下面的列表也至少留 3 行；超过的在小列表里滚动
-            if (watchPref < 0) { double wr = Json.Num(ReadSettings(), "watchRows"); watchPref = wr >= 3 ? (int)wr : 4; }
+            if (watchPref < 0) { double wr = Json.Num(ReadSettings(), "watchRows"); watchPref = wr >= 3 ? (int)wr : 4; watchLock = Json.Bool(ReadSettings(), "watchLock"); }
             int room = (watchBox.Visible ? watchBox.Height : 0) + lv.Height;
             int fixedH = watchHead.Height + watchHdrH + 2 + watchSplit.Height;
             int maxRows = room > 200 ? Math.Max(3, (room - fixedH - watchHdrH - 3 * watchRowH) / Math.Max(1, watchRowH)) : 8;
             watchPref = Math.Max(3, Math.Min(watchPref, maxRows));
             watchShown = Math.Min(n, watchPref);
-            int want = vis ? fixedH + watchShown * watchRowH : 0;
-            if (watchBox.Visible != vis) watchBox.Visible = vis;
-            if (watchBox.Height != want) watchBox.Height = want;
+            if (watchFold == 1)
+            {
+                // 下面的列表只留表头，其余都给重点监控（程序不多时全显示出来就够了）
+                int fit = room > 200 ? (room - fixedH - watchHdrH - 6) / Math.Max(1, watchRowH) : n;
+                watchShown = Math.Max(watchShown, Math.Min(n, fit));
+            }
+            int want = !vis ? 0 : watchFold == 2 ? watchHead.Height + watchSplit.Height : fixedH + watchShown * watchRowH;
+            bool appear = watchBox.Visible != vis;
+            if (appear) watchBox.Visible = vis;
+            AnimateWatchTo(want, appear || !vis || splitDrag);
             watchHead.Invalidate();
         }
         void PaintWatchHead(object s, PaintEventArgs e)
@@ -746,7 +761,8 @@ namespace WatchDog
             g.DrawImage(Shield(worst, 24), 0, 3);
             Txt(g, "重点监控", fCNbig, cText, 30, 0, 100, h - 4);
             int x = 30 + TextRenderer.MeasureText("重点监控", fCNbig).Width + 4;
-            Txt(g, "// WATCHLIST  看门猫专项修复盯着的程序，出问题会被处理", fCN, cGray, x, 2, w - x - 430, h - 4);
+            Txt(g, watchFold == 2 ? "// 已收起 · 点这里展开（停下 " + FoldIdleSec + " 秒后自动展开）" : "// WATCHLIST  看门猫专项修复盯着的程序，出问题会被处理", fCN, watchFold == 2 ? cCyan : cGray, x, 2, w - x - 430 - 118, h - 4);
+            PaintLockButton(g);
             Txt(g, string.Format("{0} 个程序（{1} 个自动处理） · {5} 正常 {2} · 黄 留意 {3} · 红 出问题 {4}", n, au, cnt[0], cnt[1], cnt[2], Theme.OkName), fCN, cGray, w - 430, 2, 430, h - 4, tfR);
             g.FillRectangle(bDimLine, 0, h - 2, w, 1);
             g.FillRectangle(bLv[Lx(worst)], 0, h - 3, 118, 3);
