@@ -22,7 +22,11 @@ namespace WatchDog
         internal void EnterDemoMode() { demoMode = true; userName = "WatchCat 用户"; Bitmap a = avatar; avatar = null; if (a != null) a.Dispose(); if (profile != null) profile.Invalidate(); }
         string osName = "", cpuName = "", gpuName = "", diskTxt = "";
         DateTime lastDiskInfo = DateTime.MinValue;
-        const int ProfileH = 180, ProfileMini = 120, AvX = 14, AvY = 36, AvS = 72;   // 窗口矮时收起 CPU / 显卡 / 内存那几行
+        const int ProfileH = 180, ProfileMini = 120, ProfileBig = 236, AvX = 14, AvY = 36;   // 窗口矮时收起 CPU / 显卡 / 内存那几行；高时放大
+        // 放大的程度 0..1（180 → 236 之间），头像 72 → 100，旁边每行间距 18 → 20，并多出"屏幕""看门猫"两行
+        float ProfileGrow { get { return profile == null ? 0 : Math.Max(0, Math.Min(1, (profile.Height - ProfileH) / (float)(ProfileBig - ProfileH))); } }
+        int AvS { get { return 72 + (int)Math.Round(28 * ProfileGrow); } }
+        string screenTxt = "", fixTxt = "";   // 屏幕、修复次数：和磁盘一起每 10 分钟更新
 
         string AvatarPath { get { return Path.Combine(RulesDir, "avatar.png"); } }
         string ProfilePath { get { return Path.Combine(RulesDir, "profile.json"); } }
@@ -107,6 +111,20 @@ namespace WatchDog
             }
             catch { }
             diskTxt = string.Format("共 {0} · 可用 {1}", FmtSize(total), FmtSize(free));
+            try
+            {
+                Screen[] all = Screen.AllScreens; Rectangle pb = Screen.PrimaryScreen.Bounds;
+                screenTxt = string.Format("{0} 块屏幕 · 主屏 {1}×{2}", all.Length, pb.Width, pb.Height);
+            }
+            catch { }
+            try
+            {
+                List<FixEntry> fx = ReadFixEntries();
+                int done = fx.Count(f => f.Kind == "fix");
+                DateTime first = fx.Count > 0 ? fx.Min(f => f.T) : DateTime.Now;
+                fixTxt = string.Format("已修复 {0} 次{1}", done, fx.Count > 0 ? "（" + first.ToString("MM-dd") + " 起）" : "");
+            }
+            catch { }
         }
         static string FmtSize(double b) { return b >= 1e12 ? string.Format("{0:N1} TB", b / 1099511627776.0) : string.Format("{0:N0} GB", b / 1073741824.0); }
         static string Span(TimeSpan t)
@@ -177,8 +195,9 @@ namespace WatchDog
                 if (av != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(av, AvX, AvY, AvS, AvS); }
                 else
                 {
-                    g.FillEllipse(bDimLine, AvX + 24, AvY + 12, 24, 24);
-                    g.FillEllipse(bDimLine, AvX + 10, AvY + 42, 52, 44);
+                    float k = AvS / 72f;
+                    g.FillEllipse(bDimLine, AvX + 24 * k, AvY + 12 * k, 24 * k, 24 * k);
+                    g.FillEllipse(bDimLine, AvX + 10 * k, AvY + 42 * k, 52 * k, 44 * k);
                 }
                 for (int y = AvY + 1; y < AvY + AvS; y += 3) g.DrawLine(pScan, AvX, y, AvX + AvS, y);
                 g.Clip = keep; keep.Dispose();
@@ -193,9 +212,12 @@ namespace WatchDog
             Txt(g, ShownName, fCNbig, cCyan, x, AvY - 2, Math.Max(20, nameEnd - x - 8), 26);
             TimeSpan up = TimeSpan.FromMilliseconds(Native.GetTickCount64());
             DateTime boot = DateTime.Now - up;
+            // 头像旁边：系统、开机、运行时长；放大时间距拉开，再多一行屏幕信息（和下面的设备行错开）
+            float gr = ProfileGrow; int step = 18 + (int)Math.Round(2 * gr);
             Row(g, "OS", osName, x, AvY + 26, tw);
-            Row(g, "BOOT", boot.ToString("MM-dd HH:mm") + " 开机", x, AvY + 44, tw);
-            Row(g, "UP", "已运行 " + Span(up), x, AvY + 62, tw);
+            Row(g, "BOOT", boot.ToString("MM-dd HH:mm") + " 开机", x, AvY + 26 + step, tw);
+            Row(g, "UP", "已运行 " + Span(up), x, AvY + 26 + 2 * step, tw);
+            if (gr >= 0.95f && screenTxt.Length > 0) Row(g, "SCR", screenTxt, x, AvY + 26 + 3 * step, tw);
             int y2 = AvY + AvS + 8;
             // 窗口矮时这几行收起来；展开 / 收起的动画过程中，放得下哪行画哪行
             int bottom = h - 6;
@@ -207,6 +229,8 @@ namespace WatchDog
             double ramGB = Native.Mem().ullTotalPhys / 1073741824.0;
             Row(g, "MEM", string.Format("{0:N0} GB 内存   ", Math.Round(ramGB)), 14, y2 + 36, 130);
             Row(g, "DISK", diskTxt, 150, y2 + 36, w - 164);
+            if (y2 + 71 <= bottom && fixTxt.Length > 0)
+                Row(g, "CAT", fixTxt + string.Format(" · 节能 {0} 个 · 专项 {1} 条", ecoNames.Count, allRules.Count(r => r.FixType != "none")), 14, y2 + 54, w - 28);
         }
         // 一行设备信息：左边小标签，右边内容
         void Row(Graphics g, string tag, string text, int x, int y, int w)

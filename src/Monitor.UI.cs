@@ -220,6 +220,8 @@ namespace WatchDog
             side.Controls.Add(Spacer(10, DockStyle.Bottom));
             side.Controls.Add(actions);
             side.Resize += delegate { LayoutSide(); };
+            // 窗口很宽时右侧栏跟着变宽一点（372 → 最多 440），系统名、动作说明这类长文字少被截断
+            Resize += delegate { if (WindowState != FormWindowState.Minimized) { int want = Math.Max(372, Math.Min(440, ClientSize.Width * 21 / 100)); if (side.Width != want) side.Width = want; } };
 
             // 主区域：卡片 + 走势图 + 程序列表
             Panel main = new Panel(); main.Dock = DockStyle.Fill; main.BackColor = cBg; main.Padding = new Padding(12, 0, 12, 0);
@@ -473,20 +475,54 @@ namespace WatchDog
                 y += 38;
             }
             issueRects = rects;
-            // 剩下的空间：看门猫最近几次检查的记录（终端风格）
+            // 剩下的空间：最近 10 次后台检查的图表（内存一条线、CPU 一条线）
             y += 6;
-            if (sys.Count > 0 && y + 40 < h - 10)
+            if (sys.Count >= 2 && h - 12 - y >= 64) PaintLogChart(g, 14, y, w - 28, h - 12 - y);
+        }
+        // 最近 10 次后台检查：左轴内存（GB，蓝线），右轴 CPU（%，黄线），底下是时间
+        void PaintLogChart(Graphics g, int x, int y, int w, int h)
+        {
+            int n = Math.Min(10, sys.Count);
+            List<SysRow> pts = sys.Skip(sys.Count - n).ToList();
+            g.FillRectangle(bDimLine, x, y, w, 1);
+            Txt(g, "// LOG 最近 " + n + " 次后台检查", fSmall, cAccent, x, y + 4, w, 14);
+            SysRow last = pts[n - 1];
+            string lm = string.Format("内存 {0:N1} GB", last.UsedMB / 1024), lc = string.Format("CPU {0:N0}%", last.CpuPct);
+            int wc = TextRenderer.MeasureText(lc, fCN).Width, wm = TextRenderer.MeasureText(lm, fCN).Width;
+            int lx = x + w - wc;
+            Txt(g, lc, fCN, cYellow, lx, y + 2, wc, 16);
+            using (SolidBrush b = new SolidBrush(cYellow)) g.FillRectangle(b, lx - 12, y + 10, 9, 2);
+            lx -= 20 + wm;
+            Txt(g, lm, fCN, cCyan, lx, y + 2, wm, 16);
+            using (SolidBrush b = new SolidBrush(cCyan)) g.FillRectangle(b, lx - 12, y + 10, 9, 2);
+            int pl = x + 40, pr = x + w - 30, pt = y + 26, pb = y + h - 16;
+            if (pb - pt < 24) return;
+            double mlo = pts.Min(p => p.UsedMB) / 1024, mhi = pts.Max(p => p.UsedMB) / 1024;
+            double pad = Math.Max(0.2, (mhi - mlo) * 0.15); mlo -= pad; mhi += pad;
+            double chi = Math.Max(10, Math.Ceiling(pts.Max(p => p.CpuPct) / 10) * 10);
+            g.FillRectangle(bDeep, pl, pt, pr - pl, pb - pt);
+            for (int k = 1; k < 4; k++) g.FillRectangle(bDim, pl, pt + (pb - pt) * k / 4, pr - pl, 1);
+            Txt(g, mhi.ToString("N1"), fSmall, cCyan, x, pt - 2, 38, 14, tfR);
+            Txt(g, mlo.ToString("N1"), fSmall, cCyan, x, pb - 12, 38, 14, tfR);
+            Txt(g, "GB", fSmall, cGray, x, (pt + pb) / 2 - 7, 38, 14, tfR);
+            Txt(g, chi.ToString("N0") + "%", fSmall, cYellow, pr + 3, pt - 2, 30, 14);
+            Txt(g, "0%", fSmall, cYellow, pr + 3, pb - 12, 30, 14);
+            PointF[] pm = new PointF[n], pc = new PointF[n];
+            for (int i = 0; i < n; i++)
             {
-                g.FillRectangle(bDimLine, 14, y, w - 28, 1);
-                Txt(g, "// LOG 最近的后台检查", fSmall, cAccent, 14, y + 4, w - 28, 14);
-                y += 22;
-                for (int i = sys.Count - 1; i >= Math.Max(0, sys.Count - DiagLogMax()) && y + 16 < h - 10; i--, y += 17)
-                {
-                    SysRow r = sys[i];
-                    Txt(g, r.T.ToString("MM-dd HH:mm"), fMono, cRedDim, 16, y, 84, 16);
-                    Txt(g, string.Format("巡检 {0:N1}s · 内存 {1:N1} GB · CPU {2:N0}%", r.RunMs / 1000, r.UsedMB / 1024, r.CpuPct), fCN, i == sys.Count - 1 ? cText : cGray, 102, y, w - 116, 16);
-                }
+                float px = pl + 4 + (pr - pl - 8) * i / (float)(n - 1);
+                pm[i] = new PointF(px, (float)(pb - 3 - (pb - pt - 6) * (pts[i].UsedMB / 1024 - mlo) / (mhi - mlo)));
+                pc[i] = new PointF(px, (float)(pb - 3 - (pb - pt - 6) * Math.Min(1, pts[i].CpuPct / chi)));
             }
+            SmoothingMode sm = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (Pen pY = new Pen(Color.FromArgb(200, cYellow), 1.5f)) g.DrawLines(pY, pc);
+            using (Pen pC = new Pen(cCyan, 2f)) g.DrawLines(pC, pm);
+            using (SolidBrush bY = new SolidBrush(cYellow)) foreach (PointF p in pc) g.FillEllipse(bY, p.X - 2, p.Y - 2, 4, 4);
+            using (SolidBrush bC = new SolidBrush(cCyan)) foreach (PointF p in pm) g.FillEllipse(bC, p.X - 2.5f, p.Y - 2.5f, 5, 5);
+            g.SmoothingMode = sm;
+            Txt(g, pts[0].T.ToString("HH:mm"), fSmall, cGray, pl, pb + 2, 60, 14);
+            Txt(g, pts[n / 2].T.ToString("HH:mm"), fSmall, cGray, (int)pm[n / 2].X - 30, pb + 2, 60, 14, tfC);
+            Txt(g, last.T.ToString("HH:mm"), fSmall, cGray, pr - 60, pb + 2, 60, 14, tfR);
         }
         // 看门猫：终端风格的小面板。左边黄黑警示条，中间是"心跳"——最近 90 分钟每次后台检查是一个脉冲（越高 = 那次跑得越久）
         void PaintDog(Graphics g, int x, int y, int w, int h)
@@ -1439,7 +1475,10 @@ namespace WatchDog
         // 右侧栏按窗口高度动态分配（操作区固定）：
         //   1. 先保证"选中的程序"的文字不被按钮压住、体检结论至少放得下第一个问题；
         //   2. 放不下时"当前用户"收起设备信息那几行（CPU / 显卡 / 内存）；
-        //   3. 多出来的先给体检结论（全部问题 + 最近 5 次检查），再多的给"选中的程序"的小走势图。
+        //   3. 再给体检结论放下全部问题 + 最近 10 次检查的图表（常规高度）；
+        //   4. 还有多的：没选程序时先把"当前用户"放大（大头像、多两行信息），再把检查图表拉高；
+        //      选了程序时先留 160 给它的小走势图，超出的部分再按上面的顺序分。目标是右侧不留大块空白
+        const int LogChartPref = 124, LogChartMax = 230;
         void LayoutSide()
         {
             if (side == null || diag == null || profile == null) return;
@@ -1447,12 +1486,27 @@ namespace WatchDog
             if (avail <= 0) return;
             int head = DogY + DogH + 8 + 48;
             int diagMin = head + (issues.Count > 0 ? 36 + 24 : 12);
-            int logLines = Math.Min(DiagLogMax(), sys.Count);
-            int diagNeed = head + issues.Count * 38 + (logLines > 0 ? 6 + 22 + logLines * 17 + 2 : 0) + 12;
+            bool hasLog = sys.Count >= 2;
+            int diagFixed = head + issues.Count * 38 + 12;
             int detNeed = DetailNeed();
+            ProcRow sr; bool sel = selected != null && rows.TryGetValue(selected, out sr);
             int prof = avail - ProfileH >= diagMin + detNeed ? ProfileH : ProfileMini;
-            int rest = avail - prof;
-            int hgt = Math.Max(diagMin, Math.Min(diagNeed, rest - detNeed));
+            int rest = avail - prof - detNeed;
+            int diagWant = diagFixed + (hasLog ? LogChartPref : 0);
+            int hgt = Math.Max(diagMin, Math.Min(diagWant, rest));
+            if (hasLog && hgt > diagFixed && hgt - diagFixed - 6 < 64) hgt = Math.Max(diagMin, diagFixed);   // 图表放不下就不留那一截空白，让给下面
+            int left = rest - hgt;
+            if (left > 0 && prof == ProfileH)
+            {
+                int add = Math.Min(sel ? Math.Max(0, left - 160) : left, ProfileBig - ProfileH);
+                prof += add; left -= add;
+            }
+            if (left > 0 && hasLog && hgt >= diagWant)
+            {
+                // 没选程序时剩下的全给图表（"选中的程序"只有一段说明，不需要更多高度）
+                int add = sel ? Math.Min(Math.Max(0, left - 160), LogChartMax - LogChartPref) : left;
+                hgt += add; left -= add;
+            }
             sideProfT = prof; sideDiagT = hgt;
             // 自测截图时直接到位；平时用一个短动画过渡（约 150 毫秒，只在高度要变时才跑定时器）
             if (selfTest || !Visible) { SetSideHeights(prof, hgt); return; }
@@ -1469,8 +1523,6 @@ namespace WatchDog
             if ((profile.Height != prof || diag.Height != hgt) && !sideAnim.Enabled) sideAnim.Start();
         }
         Timer sideAnim; int sideProfT, sideDiagT;
-        // 体检结论里最多显示几条后台检查记录：选了程序时 5 条（空间留给"选中的程序"）；没选时"选中的程序"只剩一段说明，多出来的高度给记录，最多 14 条
-        int DiagLogMax() { ProcRow r; return selected != null && rows.TryGetValue(selected, out r) ? 5 : 14; }
         // 每帧走剩下距离的 35%（先快后慢），差 2 像素以内直接到位
         static int Step(int cur, int target) { int d = target - cur; return Math.Abs(d) <= 2 ? target : cur + (int)Math.Round(d * 0.35); }
         void SetSideHeights(int prof, int hgt)
@@ -1485,7 +1537,7 @@ namespace WatchDog
         int DetailNeed()
         {
             ProcRow r;
-            if (selected == null || !rows.TryGetValue(selected, out r)) return 120;
+            if (selected == null || !rows.TryGetValue(selected, out r)) return 104;
             int top;
             if (hitByTarget.ContainsKey(selected)) top = 200;
             else if (resIssues.ContainsKey(selected)) top = 204;
