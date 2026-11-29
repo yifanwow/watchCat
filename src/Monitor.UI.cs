@@ -679,6 +679,7 @@ namespace WatchDog
                 g.FillRectangle(bBg, 0, 0, w, h);
                 g.FillRectangle(splitHot ? bAcc : bDimLine, 0, h / 2, w, 1);
                 for (int k = -2; k <= 2; k++) g.FillRectangle(splitHot ? bAcc : bDimLine, w / 2 + k * 6 - 1, h / 2 - 3, 2, 2);   // 中间一排小点 = 可以拖
+                PaintPull(g, w, h);
             };
             watchSplit.MouseEnter += delegate { splitHot = true; watchSplit.Invalidate(); };
             watchSplit.MouseLeave += delegate { if (!splitDrag) { splitHot = false; watchSplit.Invalidate(); } };

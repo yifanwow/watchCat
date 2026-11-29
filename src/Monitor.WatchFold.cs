@@ -37,16 +37,42 @@ namespace WatchDog
         // 滚轮：重点监控已经到底还往下滚 → 换到下面的列表；下面的列表已经到顶还往上滚 → 换到重点监控
         // 防抖：只在折叠 / 展开动画进行中不响应滚轮（动画里上面的列表变矮、又能滚了，会被误判成"又在滚上面"而弹回去）；
         // 动画一结束就恢复正常，用户一直滚也能继续切到上一个 / 下一个列表
+        // 阻尼：滚到尽头那一下不算，之后还要在尽头连续再推 PullNeed（约 3 格滚轮）才切换；
+        // 中途停顿超过 PullGapMs、反方向滚、或列表又滚动了，就清零。推的进度画在两个列表之间的分隔线上
+        int pullDir, pullAcc; DateTime pullAt; Timer pullT;
+        const int PullNeed = 360, PullGapMs = 700;
         void WatchWheel(bool top, int delta, bool moved)
         {
-            watchTouch = DateTime.Now;
+            DateTime now = DateTime.Now;
+            watchTouch = now;
             if (watchAnimT.Enabled) return;
-            if (!moved)
+            int want = !moved && top && delta < 0 ? 2 : !moved && !top && delta > 0 ? 1 : 0;   // 往哪个列表推
+            if (want == 0 || watchLock || watchFold == want || (want == 1 && lvG.Items.Count == 0))
             {
-                if (top && delta < 0) { if (!watchLock && watchFold != 2) SetWatchFold(2); lv.Focus(); return; }
-                if (!top && delta > 0) { if (!watchLock && watchFold != 1 && lvG.Items.Count > 0) SetWatchFold(1); lvG.Focus(); return; }
+                if (want != 0) (want == 2 ? (Control)lv : lvG).Focus();
+                ResetPull();
+                if (moved) WatchActivity(top ? 1 : 2);
+                return;
             }
-            if (moved) WatchActivity(top ? 1 : 2);
+            if (want != pullDir || (now - pullAt).TotalMilliseconds > PullGapMs) { pullDir = want; pullAcc = 0; }
+            pullAt = now; pullAcc += Math.Abs(delta);
+            if (pullT == null) { pullT = new Timer(); pullT.Interval = PullGapMs; pullT.Tick += delegate { ResetPull(); }; }
+            pullT.Stop(); pullT.Start();
+            if (pullAcc >= PullNeed) { ResetPull(); SetWatchFold(want); (want == 2 ? (Control)lv : lvG).Focus(); return; }
+            watchSplit.Invalidate();
+        }
+        void ResetPull()
+        {
+            if (pullT != null) pullT.Stop();
+            if (pullAcc == 0) return;
+            pullAcc = 0; pullDir = 0; watchSplit.Invalidate();
+        }
+        // 分隔线上的推进度：从中间向两边长，满了就切换
+        void PaintPull(Graphics g, int w, int h)
+        {
+            if (pullAcc <= 0) return;
+            int bw = (int)(w * Math.Min(1.0, pullAcc / (double)PullNeed));
+            g.FillRectangle(bAcc, (w - bw) / 2, h / 2 - 1, bw, 3);
         }
 
         void WatchActivity(int mode)
