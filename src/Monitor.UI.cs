@@ -210,6 +210,9 @@ namespace WatchDog
             diag.Paint += PaintDiag; diag.MouseClick += DiagClick;
             detail = new BufferedPanel(); detail.Dock = DockStyle.Fill;
             detail.Paint += PaintDetail;
+            // 没选程序时下面列出占用最多的几个程序，点一下就选中它
+            detail.MouseClick += (sd, me) => { foreach (KeyValuePair<Rectangle, string> kv in detailPicks) if (kv.Key.Contains(me.Location)) { SelectTarget(kv.Value); return; } };
+            detail.MouseMove += (sd, me) => { Cursor c = detailPicks.Any(kv => kv.Key.Contains(me.Location)) ? Cursors.Hand : Cursors.Default; if (detail.Cursor != c) detail.Cursor = c; };
             detail.Resize += delegate { LayoutDetailButtons(); };
             actions = new BufferedPanel(); actions.Dock = DockStyle.Bottom; actions.Height = 236;   // 画法见 Monitor.ActionsPanel.cs
             side.Controls.Add(detail);
@@ -475,17 +478,17 @@ namespace WatchDog
                 y += 38;
             }
             issueRects = rects;
-            // 剩下的空间：最近 10 次后台检查的图表（内存一条线、CPU 一条线）
+            // 剩下的空间：最近 17 次后台检查的趋势图（内存一条线、CPU 一条线）
             y += 6;
-            if (sys.Count >= 2 && h - 12 - y >= 64) PaintLogChart(g, 14, y, w - 28, h - 12 - y);
+            if (sys.Count >= 2 && h - 12 - y >= 64) PaintLogChart(g, 14, y, w - 28, Math.Min(LogChartMax - 6, h - 12 - y));
         }
-        // 最近 10 次后台检查：左轴内存（GB，蓝线），右轴 CPU（%，黄线），底下是时间
+        // 最近 17 次后台检查（约 3 小时）：左轴内存（GB，蓝线），右轴 CPU（%，黄线），底下是时间
         void PaintLogChart(Graphics g, int x, int y, int w, int h)
         {
-            int n = Math.Min(10, sys.Count);
+            int n = Math.Min(17, sys.Count);
             List<SysRow> pts = sys.Skip(sys.Count - n).ToList();
             g.FillRectangle(bDimLine, x, y, w, 1);
-            Txt(g, "// LOG 最近 " + n + " 次后台检查", fSmall, cAccent, x, y + 4, w, 14);
+            Txt(g, "// 看门猫后台检查趋势", fSmall, cAccent, x, y + 4, w, 14);
             SysRow last = pts[n - 1];
             string lm = string.Format("内存 {0:N1} GB", last.UsedMB / 1024), lc = string.Format("CPU {0:N0}%", last.CpuPct);
             int wc = TextRenderer.MeasureText(lc, fCN).Width, wm = TextRenderer.MeasureText(lm, fCN).Width;
@@ -598,11 +601,13 @@ namespace WatchDog
         {
             Graphics g = e.Graphics; int w = detail.Width, h = detail.Height;
             Frame(g, w, h, "TARGET", "选中的程序", false);
+            detailPicks.Clear();
             string name = selected;
             ProcRow r = null;
             if (name == null || !rows.TryGetValue(name, out r))
             {
                 Txt(g, "在左边列表里点选一个程序（或点上面的问题），这里显示它的稳定性、原因和修复方法。右键程序可以让看门猫专门监控它。", fCN, cGray, 14, 40, w - 28, 60, tfW);
+                PaintPicks(g, w, h);
                 return;
             }
             Bitmap icon = GetIcon(name);
@@ -654,6 +659,27 @@ namespace WatchDog
             // 剩下的空间：近 30 分钟的小走势 + 统计
             int top = hit != null ? 200 : ri != null ? (h - 84 - 164 >= 60 ? 204 : 186) : rt.Forecast.Length > 0 ? 170 : browserNote ? (bRoom >= 40 ? 186 : 168) : 148, bottom = h - 84;
             if (bottom - top >= 40) PaintMini(g, name, 14, top, w - 28, bottom - top);
+        }
+        // 没选程序、而且下面还有空：列出占用内存最多的程序（图标 + 名字 + 内存），放得下几个列几个，点一下选中
+        List<KeyValuePair<Rectangle, string>> detailPicks = new List<KeyValuePair<Rectangle, string>>();
+        void PaintPicks(Graphics g, int w, int h)
+        {
+            detailPicks.Clear();
+            int y = 104, rh = 26, n = (h - 12 - y - 22) / rh;
+            if (n < 1) return;
+            g.FillRectangle(bDimLine, 14, y, w - 28, 1);
+            Txt(g, "// 占用最多 · 点一下查看", fSmall, cAccent, 14, y + 4, w - 28, 14);
+            y += 22;
+            foreach (ProcRow r in rows.Values.Where(x => !x.Name.StartsWith("svc:")).OrderByDescending(x => x.PrivMB).Take(Math.Min(n, 8)))
+            {
+                Rectangle rr = new Rectangle(12, y, w - 24, rh - 2);
+                Bitmap ic = GetIcon(r.Name);
+                if (ic != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(ic, 16, y + 3, 18, 18); }
+                Txt(g, r.Name, fCNb, cText, 40, y + 2, w - 150, 20);
+                Txt(g, string.Format("{0:N0} MB", r.PrivMB), fTagB, r.PrivMB >= BigMB ? cBig : cCyan, w - 120, y + 2, 104, 20, tfR);
+                detailPicks.Add(new KeyValuePair<Rectangle, string>(rr, r.Name));
+                y += rh;
+            }
         }
         void PaintMini(Graphics g, string name, int x, int y, int w, int h)
         {
@@ -1475,14 +1501,14 @@ namespace WatchDog
         // 右侧栏按窗口高度动态分配（操作区固定）：
         //   1. 先保证"选中的程序"的文字不被按钮压住、体检结论至少放得下第一个问题；
         //   2. 放不下时"当前用户"收起设备信息那几行（CPU / 显卡 / 内存）；
-        //   3. 再给体检结论放下全部问题 + 最近 10 次检查的图表（常规高度）；
-        //   4. 还有多的：没选程序时先把"当前用户"放大（大头像、多两行信息），再把检查图表拉高；
-        //      选了程序时先留 160 给它的小走势图，超出的部分再按上面的顺序分。目标是右侧不留大块空白
-        const int LogChartPref = 124, LogChartMax = 230;
+        //   3. 再给体检结论放下全部问题 + 后台检查趋势图（常规高度）；
+        //   4. 还有多的（选了程序时先留 160 给它的小走势图）：依次给"当前用户"放大并拉开行距、趋势图长到上限、操作区拉开间距；
+        //      每块都有上限，不会被拉得空荡荡，全部到上限后剩下的才归"选中的程序"
+        const int LogChartPref = 124, LogChartMax = 172, ActionsBase = 236, ActionsMax = 276;
         void LayoutSide()
         {
             if (side == null || diag == null || profile == null) return;
-            int avail = side.ClientSize.Height - 10 - 10 - 10 - actions.Height;
+            int avail = side.ClientSize.Height - 10 - 10 - 10 - ActionsBase;
             if (avail <= 0) return;
             int head = DogY + DogH + 8 + 48;
             int diagMin = head + (issues.Count > 0 ? 36 + 24 : 12);
@@ -1495,40 +1521,35 @@ namespace WatchDog
             int diagWant = diagFixed + (hasLog ? LogChartPref : 0);
             int hgt = Math.Max(diagMin, Math.Min(diagWant, rest));
             if (hasLog && hgt > diagFixed && hgt - diagFixed - 6 < 64) hgt = Math.Max(diagMin, diagFixed);   // 图表放不下就不留那一截空白，让给下面
-            int left = rest - hgt;
-            if (left > 0 && prof == ProfileH)
-            {
-                int add = Math.Min(sel ? Math.Max(0, left - 160) : left, ProfileBig - ProfileH);
-                prof += add; left -= add;
-            }
-            if (left > 0 && hasLog && hgt >= diagWant)
-            {
-                // 没选程序时剩下的全给图表（"选中的程序"只有一段说明，不需要更多高度）
-                int add = sel ? Math.Min(Math.Max(0, left - 160), LogChartMax - LogChartPref) : left;
-                hgt += add; left -= add;
-            }
+            int left = Math.Max(0, rest - hgt), act = ActionsBase;
+            int spare = sel ? Math.Max(0, left - 160) : left;
+            if (spare > 0 && prof == ProfileH) { int add = Math.Min(spare, ProfileMax - ProfileH); prof += add; spare -= add; }
+            if (spare > 0 && hasLog && hgt >= diagWant) { int add = Math.Min(spare, LogChartMax - LogChartPref); hgt += add; spare -= add; }
+            if (spare > 0) { int add = Math.Min(spare, ActionsMax - ActionsBase); act += add; spare -= add; }
+            sideActT = act;
             sideProfT = prof; sideDiagT = hgt;
             // 自测截图时直接到位；平时用一个短动画过渡（约 150 毫秒，只在高度要变时才跑定时器）
-            if (selfTest || !Visible) { SetSideHeights(prof, hgt); return; }
+            if (selfTest || !Visible) { SetSideHeights(prof, hgt, act); return; }
             if (sideAnim == null)
             {
                 sideAnim = new Timer(); sideAnim.Interval = 15;
                 sideAnim.Tick += delegate
                 {
-                    int p = Step(profile.Height, sideProfT), d = Step(diag.Height, sideDiagT);
-                    SetSideHeights(p, d);
-                    if (p == sideProfT && d == sideDiagT) sideAnim.Stop();
+                    int p = Step(profile.Height, sideProfT), d = Step(diag.Height, sideDiagT), a = Step(actions.Height, sideActT);
+                    SetSideHeights(p, d, a);
+                    if (p == sideProfT && d == sideDiagT && a == sideActT) sideAnim.Stop();
                 };
             }
-            if ((profile.Height != prof || diag.Height != hgt) && !sideAnim.Enabled) sideAnim.Start();
+            if ((profile.Height != prof || diag.Height != hgt || actions.Height != act) && !sideAnim.Enabled) sideAnim.Start();
         }
-        Timer sideAnim; int sideProfT, sideDiagT;
+        Timer sideAnim; int sideProfT, sideDiagT, sideActT = ActionsBase;
         // 每帧走剩下距离的 35%（先快后慢），差 2 像素以内直接到位
         static int Step(int cur, int target) { int d = target - cur; return Math.Abs(d) <= 2 ? target : cur + (int)Math.Round(d * 0.35); }
-        void SetSideHeights(int prof, int hgt)
+        void SetSideHeights(int prof, int hgt, int act)
         {
-            if (profile.Height == prof && diag.Height == hgt) return;
+            if (profile.Height == prof && diag.Height == hgt && actions.Height == act) return;
             side.SuspendLayout();
+            if (actions.Height != act) actions.Height = act;
             if (profile.Height != prof) { profile.Height = prof; profile.Invalidate(); }
             if (diag.Height != hgt) diag.Height = hgt;
             side.ResumeLayout(true);

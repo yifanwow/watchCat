@@ -102,19 +102,21 @@ namespace WatchDog
         }
         void LayoutActions()
         {
-            int x = 14, w = actions.ClientSize.Width - 28, y = 36;
+            // 右侧栏高度有富余时操作区会变高（236 → 276）：多出来的分给标题下和几排之间的间距，卡片本身不拉伸
+            int ex = Math.Max(0, actions.ClientSize.Height - 236), gp = ex / 4;
+            int x = 14, w = actions.ClientSize.Width - 28, y = 36 + gp;
             int wCheck = 104;
             tFixAll.R = new Rectangle(x, y, w - wCheck - 8, 44);
             tCheck.R = new Rectangle(x + w - wCheck, y, wCheck, 44);
-            y += 52;
+            y += 52 + gp;
             tFixes.R = new Rectangle(x, y, w, 64);
-            y += 72;
+            y += 72 + gp;
             // 第一排 3 个，第二排 2 个（后台看门猫的开关在"设置"里）
             ActTile[] small = { tRules, tLog, tReports, tIgnored, tFolder };
             int cw = (w - 12) / 3, hw = (w - 6) / 2;
             for (int i = 0; i < 3; i++) small[i].R = new Rectangle(x + i * (cw + 6), y, i == 2 ? w - 2 * (cw + 6) : cw, 32);
-            tIgnored.R = new Rectangle(x, y + 38, hw, 32);
-            tFolder.R = new Rectangle(x + hw + 6, y + 38, w - hw - 6, 32);
+            tIgnored.R = new Rectangle(x, y + 38 + gp / 2, hw, 32);
+            tFolder.R = new Rectangle(x + hw + 6, y + 38 + gp / 2, w - hw - 6, 32);
         }
 
         // 小字说明（问题数、上次检查时间、最近一次修复……）：内容变了才重画

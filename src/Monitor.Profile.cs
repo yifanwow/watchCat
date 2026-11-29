@@ -22,7 +22,7 @@ namespace WatchDog
         internal void EnterDemoMode() { demoMode = true; userName = "WatchCat 用户"; Bitmap a = avatar; avatar = null; if (a != null) a.Dispose(); if (profile != null) profile.Invalidate(); }
         string osName = "", cpuName = "", gpuName = "", diskTxt = "";
         DateTime lastDiskInfo = DateTime.MinValue;
-        const int ProfileH = 180, ProfileMini = 120, ProfileBig = 236, AvX = 14, AvY = 36;   // 窗口矮时收起 CPU / 显卡 / 内存那几行；高时放大
+        const int ProfileH = 180, ProfileMini = 120, ProfileBig = 236, ProfileMax = 290, AvX = 14, AvY = 36;   // 窗口矮时收起 CPU / 显卡 / 内存那几行；高时放大
         // 放大的程度 0..1（180 → 236 之间），头像 72 → 100，旁边每行间距 18 → 20，并多出"屏幕""看门猫"两行
         float ProfileGrow { get { return profile == null ? 0 : Math.Max(0, Math.Min(1, (profile.Height - ProfileH) / (float)(ProfileBig - ProfileH))); } }
         int AvS { get { return 72 + (int)Math.Round(28 * ProfileGrow); } }
@@ -218,19 +218,21 @@ namespace WatchDog
             Row(g, "BOOT", boot.ToString("MM-dd HH:mm") + " 开机", x, AvY + 26 + step, tw);
             Row(g, "UP", "已运行 " + Span(up), x, AvY + 26 + 2 * step, tw);
             if (gr >= 0.95f && screenTxt.Length > 0) Row(g, "SCR", screenTxt, x, AvY + 26 + 3 * step, tw);
-            int y2 = AvY + AvS + 8;
+            // 236 以上再多出来的高度（最多到 290）用来"透气"：分隔线下多留一点，下面几行的行距 18 → 26
+            int air = Math.Max(0, Math.Min(ProfileMax - ProfileBig, h - ProfileBig));
+            int y2 = AvY + AvS + 8 + air / 3, ls = 18 + air * 8 / (ProfileMax - ProfileBig);
             // 窗口矮时这几行收起来；展开 / 收起的动画过程中，放得下哪行画哪行
             int bottom = h - 6;
             if (y2 + 17 > bottom) return;
-            g.FillRectangle(bDimLine, 14, y2 - 4, w - 28, 1);
+            g.FillRectangle(bDimLine, 14, y2 - 4 - air / 6, w - 28, 1);
             Row(g, "CPU", cpuName, 14, y2, w - 28);
-            if (y2 + 35 <= bottom) Row(g, "GPU", gpuName, 14, y2 + 18, w - 28);
-            if (y2 + 53 > bottom) return;
+            if (y2 + ls + 17 <= bottom) Row(g, "GPU", gpuName, 14, y2 + ls, w - 28);
+            if (y2 + 2 * ls + 17 > bottom) return;
             double ramGB = Native.Mem().ullTotalPhys / 1073741824.0;
-            Row(g, "MEM", string.Format("{0:N0} GB 内存   ", Math.Round(ramGB)), 14, y2 + 36, 130);
-            Row(g, "DISK", diskTxt, 150, y2 + 36, w - 164);
-            if (y2 + 71 <= bottom && fixTxt.Length > 0)
-                Row(g, "CAT", fixTxt + string.Format(" · 节能 {0} 个 · 专项 {1} 条", ecoNames.Count, allRules.Count(r => r.FixType != "none")), 14, y2 + 54, w - 28);
+            Row(g, "MEM", string.Format("{0:N0} GB 内存   ", Math.Round(ramGB)), 14, y2 + 2 * ls, 130);
+            Row(g, "DISK", diskTxt, 150, y2 + 2 * ls, w - 164);
+            if (y2 + 3 * ls + 17 <= bottom && fixTxt.Length > 0)
+                Row(g, "CAT", fixTxt + string.Format(" · 节能 {0} 个 · 专项 {1} 条", ecoNames.Count, allRules.Count(r => r.FixType != "none")), 14, y2 + 3 * ls, w - 28);
         }
         // 一行设备信息：左边小标签，右边内容
         void Row(Graphics g, string tag, string text, int x, int y, int w)
