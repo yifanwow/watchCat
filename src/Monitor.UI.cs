@@ -480,7 +480,7 @@ namespace WatchDog
                 g.FillRectangle(bDimLine, 14, y, w - 28, 1);
                 Txt(g, "// LOG 最近的后台检查", fSmall, cAccent, 14, y + 4, w - 28, 14);
                 y += 22;
-                for (int i = sys.Count - 1; i >= Math.Max(0, sys.Count - 5) && y + 16 < h - 10; i--, y += 17)
+                for (int i = sys.Count - 1; i >= Math.Max(0, sys.Count - DiagLogMax()) && y + 16 < h - 10; i--, y += 17)
                 {
                     SysRow r = sys[i];
                     Txt(g, r.T.ToString("MM-dd HH:mm"), fMono, cRedDim, 16, y, 84, 16);
@@ -1081,7 +1081,14 @@ namespace WatchDog
             int[] w = new int[ColCount];
             for (int c = 0; c < ColCount; c++) w[c] = c == 1 ? markW : Math.Max(ColMin[c], (int)(ColBase[c] * k0));
             int extra = avail + markW - w.Sum();
-            if (extra > 0) { w[0] += extra * 2 / 5; w[7] += extra - extra * 2 / 5; }
+            if (extra > 0)
+            {
+                // 变宽时：先让"判断"放得下大部分文字（到 420），再给程序名一点，然后拉长 24 小时走势（最多再长 260），还多就按原来的比例分
+                int g7 = Math.Min(extra, Math.Max(0, 420 - w[7])); w[7] += g7; extra -= g7;
+                int g0 = Math.Min(extra / 4, Math.Max(0, 300 - w[0])); w[0] += g0; extra -= g0;
+                int g6 = Math.Min(extra, 260); w[6] += g6; extra -= g6;
+                w[0] += extra * 2 / 5; w[7] += extra - extra * 2 / 5;
+            }
             else w[7] = Math.Max(ColMin[7], w[7] + extra);
             foreach (ListView l in new ListView[] { lv, lvG })
                 if (l != null) for (int c = 0; c < ColCount; c++) if (l.Columns[c].Width != w[c]) l.Columns[c].Width = w[c];
@@ -1440,7 +1447,7 @@ namespace WatchDog
             if (avail <= 0) return;
             int head = DogY + DogH + 8 + 48;
             int diagMin = head + (issues.Count > 0 ? 36 + 24 : 12);
-            int logLines = Math.Min(5, sys.Count);
+            int logLines = Math.Min(DiagLogMax(), sys.Count);
             int diagNeed = head + issues.Count * 38 + (logLines > 0 ? 6 + 22 + logLines * 17 + 2 : 0) + 12;
             int detNeed = DetailNeed();
             int prof = avail - ProfileH >= diagMin + detNeed ? ProfileH : ProfileMini;
@@ -1462,6 +1469,8 @@ namespace WatchDog
             if ((profile.Height != prof || diag.Height != hgt) && !sideAnim.Enabled) sideAnim.Start();
         }
         Timer sideAnim; int sideProfT, sideDiagT;
+        // 体检结论里最多显示几条后台检查记录：选了程序时 5 条（空间留给"选中的程序"）；没选时"选中的程序"只剩一段说明，多出来的高度给记录，最多 14 条
+        int DiagLogMax() { ProcRow r; return selected != null && rows.TryGetValue(selected, out r) ? 5 : 14; }
         // 每帧走剩下距离的 35%（先快后慢），差 2 像素以内直接到位
         static int Step(int cur, int target) { int d = target - cur; return Math.Abs(d) <= 2 ? target : cur + (int)Math.Round(d * 0.35); }
         void SetSideHeights(int prof, int hgt)
