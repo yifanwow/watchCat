@@ -286,16 +286,18 @@ namespace WatchDog
             });
         }
 
-        // 名字后面的 Steam 等级：和右上角 STEAM 徽章同一套平行四边形样式（Steam 自己的等级圈是网页图片，这里不照搬）
-        void PaintSteamLevel(Graphics g, int x, int y)
+        // Steam 等级：紧贴在右上角 STEAM 徽章左边，同高、同一套平行四边形（斜边对齐），返回它左边的 x（名字最多画到这里）
+        int PaintSteamLevel(Graphics g, int w)
         {
-            if (!SteamOn || steamLevel < 0) return;
+            Rectangle sr = SteamBadgeRect(w);
+            if (!SteamOn || steamLevel < 0 || steamBusy) return sr.X;
             string t = "LV " + steamLevel;
-            int w = TextRenderer.MeasureText(t, fCNb).Width + 18;
-            Rectangle r = new Rectangle(x, y + 3, w, 18);
-            PointF[] p = { new PointF(r.X + 7, r.Y), new PointF(r.Right, r.Y), new PointF(r.Right - 7, r.Bottom), new PointF(r.X, r.Bottom) };
+            int bw = TextRenderer.MeasureText(t, fCNb).Width + 16;
+            Rectangle r = new Rectangle(sr.X - bw + 2, sr.Y, bw, sr.Height);   // 和 STEAM 徽章的斜边留 2 px 缝，看起来是一组
+            PointF[] p = { new PointF(r.X + 8, r.Y), new PointF(r.Right - 4, r.Y), new PointF(r.Right - 12, r.Bottom - 1), new PointF(r.X, r.Bottom - 1) };
             g.DrawPolygon(pCyanThin, p);
-            Txt(g, t, fCNb, cCyan, r.X, r.Y - 1, r.Width, r.Height + 2, tfC);
+            Txt(g, t, fCNb, cCyan, r.X + 2, r.Y, r.Width - 10, r.Height, tfC);
+            return r.X;
         }
 
         // 右上角徽章
