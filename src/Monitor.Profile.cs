@@ -26,7 +26,7 @@ namespace WatchDog
         // 放大的程度 0..1（180 → 236 之间），头像 72 → 100，旁边每行间距 18 → 20，并多出"屏幕""看门猫"两行
         float ProfileGrow { get { return profile == null ? 0 : Math.Max(0, Math.Min(1, (profile.LH - ProfileH) / (float)(ProfileBig - ProfileH))); } }
         int AvS { get { return 72 + (int)Math.Round(28 * ProfileGrow); } }
-        string screenTxt = "", fixTxt = "";   // 屏幕、修复次数：和磁盘一起每 10 分钟更新
+        string screenTxt = "";   // 屏幕：和磁盘一起每 10 分钟更新
 
         string AvatarPath { get { return Path.Combine(RulesDir, "avatar.png"); } }
         string ProfilePath { get { return Path.Combine(RulesDir, "profile.json"); } }
@@ -117,14 +117,7 @@ namespace WatchDog
                 screenTxt = string.Format("{0} 块屏幕 · 主屏 {1}×{2}", all.Length, pb.Width, pb.Height);
             }
             catch { }
-            try
-            {
-                List<FixEntry> fx = ReadFixEntries();
-                int done = fx.Count(f => f.Kind == "fix");
-                DateTime first = fx.Count > 0 ? fx.Min(f => f.T) : DateTime.Now;
-                fixTxt = string.Format("已修复 {0} 次{1}", done, fx.Count > 0 ? "（" + first.ToString("MM-dd") + " 起）" : "");
-            }
-            catch { }
+            UpdateStats(false);   // 累计修复统计：启动时就读好，右上角 CAT 那一行要用
         }
         static string FmtSize(double b) { return b >= 1e12 ? string.Format("{0:N1} TB", b / 1099511627776.0) : string.Format("{0:N0} GB", b / 1073741824.0); }
         static string Span(TimeSpan t)
@@ -231,8 +224,10 @@ namespace WatchDog
             double ramGB = Native.Mem().ullTotalPhys / 1073741824.0;
             Row(g, "MEM", string.Format("{0:N0} GB 内存   ", Math.Round(ramGB)), 14, y2 + 2 * ls, 130);
             Row(g, "DISK", diskTxt, 150, y2 + 2 * ls, w - 164);
-            if (y2 + 3 * ls + 17 <= bottom && fixTxt.Length > 0)
-                Row(g, "CAT", fixTxt + string.Format(" · 节能 {0} 个 · 专项 {1} 条", ecoNames.Count, allRules.Count(r => r.FixType != "none")), 14, y2 + 3 * ls, w - 28);
+            // 看门猫的累计成绩（data\stats.json，永久保存）
+            FixStats st = stats;
+            if (y2 + 3 * ls + 17 <= bottom && st != null && st.Fixes > 0)
+                Row(g, "CAT", string.Format("累计修复 {0} 次 · 收回 {1}{2}", st.Fixes, FmtMB(st.FreedMB), st.Since > DateTime.MinValue ? " · " + st.Since.ToString("yyyy-MM-dd") + " 起" : ""), 14, y2 + 3 * ls, w - 28);
         }
         // 一行设备信息：左边小标签，右边内容
         void Row(Graphics g, string tag, string text, int x, int y, int w)

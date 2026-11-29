@@ -419,6 +419,7 @@ namespace WatchDog
             EcoKeep();   // 节能模式：新开的进程也开上
             MaybeUpdateRules(false);   // 公共规则每天从 GitHub 更新一次（设置里可以关）
             MaybeCleanup();   // 日志、报告、现场记录保留 30 天，每天清一次
+            UpdateStats(false);   // 累计修复统计（每 10 分钟把新记录加进 data\stats.json）
             LoadRules();
             LoadIgnores();
             LoadHistory();

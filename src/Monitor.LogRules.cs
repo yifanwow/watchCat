@@ -21,6 +21,7 @@ namespace WatchDog
             public DateTime T; public string Kind;   // fix / notice / capture / analyze / other
             public string Title, Who, Action, Result, Detail, File;
             public double Before = -1, After = -1; public int Level = -1, Secs = -1;
+            public bool Manual;   // 用户手动点的重启（不是看门猫自动处理的）
         }
 
         // 提醒里的英文条件 "(nvcontainer 80465 handles >= 20000)" → 中文
@@ -54,14 +55,14 @@ namespace WatchDog
                     case "FIX":
                     {
                         Match m = Regex.Match(rest, @"-> (.*)$");
-                        FixEntry x = new FixEntry { T = t, Kind = "fix", Title = title, Who = who, Action = m.Success ? m.Groups[1].Value : "", Result = "没有结果", Level = 1 };
+                        FixEntry x = new FixEntry { T = t, Kind = "fix", Title = title, Who = who, Action = m.Success ? m.Groups[1].Value : "", Result = "没有结果", Level = 1, Manual = manual };
                         pending[id] = x; list.Add(x);
                         break;
                     }
                     case "DONE":
                     {
                         FixEntry x;
-                        if (!pending.TryGetValue(id, out x)) { x = new FixEntry { T = t, Kind = "fix", Title = title, Who = who, Action = "" }; list.Add(x); }
+                        if (!pending.TryGetValue(id, out x)) { x = new FixEntry { T = t, Kind = "fix", Title = title, Who = who, Action = "", Manual = manual }; list.Add(x); }
                         else { pending.Remove(id); x.Secs = (int)(t - x.T).TotalSeconds; }
                         Match m = Regex.Match(rest, @":\s*(\S+) MB -> (\S+) MB, (.*)$");
                         if (m.Success)
@@ -132,14 +133,17 @@ namespace WatchDog
             {
                 DateTime since = DateTime.Now.AddDays(-7);
                 List<FixEntry> week = all.Where(x => x.T >= since).ToList();
-                int nFix = week.Count(x => x.Kind == "fix"), nFail = week.Count(x => x.Kind == "fix" && x.Level == 2), nRec = all.Count(x => x.Kind == "capture" || x.Kind == "analyze");
+                int nFix = week.Count(x => x.Kind == "fix" && !x.Manual), nFail = week.Count(x => x.Kind == "fix" && x.Level == 2), nRec = week.Count(x => x.Kind == "capture" || x.Kind == "analyze");
+                FixStats tot = UpdateStats(true);   // 累计（永久）
                 double freed = week.Where(x => x.Before >= 0 && x.After >= 0).Sum(x => Math.Max(0, x.Before - x.After));
                 string filter = "all";
 
                 body.Paint += (s, e) =>
                 {
                     Graphics g = e.Graphics;
-                    string[,] stats = { { nFix.ToString(), "次自动处理 · 近 7 天" }, { FmtMB(freed), "收回的内存 · 近 7 天" }, { nFail.ToString(), "次核对失败 · 近 7 天" }, { nRec.ToString(), "份句柄现场 / 内存分析" } };
+                    string[,] stats = { { nFix.ToString(), "次自动处理 · 近 7 天" }, { FmtMB(freed), "收回的内存 · 近 7 天" }, { nFail.ToString(), "次核对失败 · 近 7 天" }, { nRec.ToString(), "份现场 / 分析 · 近 7 天" } };
+                    // 每格第二行：累计（从开始统计那天起，永久保存）
+                    string[] totals = { string.Format("累计 {0} 次（修复共 {1} 次）", tot.Auto, tot.Fixes), "累计 " + FmtMB(tot.FreedMB), "累计 " + tot.Fails + " 次", "累计 " + tot.Records + " 份" };
                     int sw = (w - 28 - 30) / 4;
                     for (int i = 0; i < 4; i++)
                     {
@@ -152,7 +156,8 @@ namespace WatchDog
                         Txt(g, num, fNum, c, x + 14, y + 5, 120, 44);
                         int nx = x + 14 + TxtW(g, num, fNum);
                         if (unit.Length > 0) { Txt(g, unit, fCNb, c, nx, y + 20, 40, 20); nx += TxtW(g, unit, fCNb) + 2; }
-                        Txt(g, stats[i, 1], fCN, cGray, nx + 6, y + 5, x + sw - nx - 10, 44);
+                        Txt(g, stats[i, 1], fCN, cGray, nx + 6, y + 7, x + sw - nx - 10, 20);
+                        Txt(g, totals[i], fCN, cText, nx + 6, y + 27, x + sw - nx - 10, 20, tfL | TextFormatFlags.EndEllipsis);
                     }
                     Txt(g, "双击现场记录 / 内存分析可以打开", fCN, cGray, w - 22 - 300, 108, 300, 28, tfR);
                 };
