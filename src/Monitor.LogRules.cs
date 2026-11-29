@@ -255,17 +255,28 @@ namespace WatchDog
                         // 内存前 → 后，下面一条：整条是之前，亮的那段是之后
                         if (x.Before >= 0 && x.After >= 0)
                         {
+                            // 之前的大小用红色强调（"本来有多严重"），之后的用灰色；右边突出收回了多少、降了百分之几
                             string a = FmtMB(x.Before), arrow = "  →  ", b2 = FmtMB(x.After);
-                            Txt(g, a, fCNb, cGray, memX, r.Y + 8, 120, 20);
+                            bool down = x.After < x.Before;
+                            Txt(g, a, fCNb, down ? cRed : cYellow, memX, r.Y + 8, 120, 20);
                             int ax = memX + TxtW(g, a, fCNb);
                             Txt(g, arrow, fCN, cGray, ax, r.Y + 8, 40, 20); ax += TxtW(g, arrow, fCN);
-                            Txt(g, b2, fCNb, x.After < x.Before ? cCyan : cYellow, ax, r.Y + 8, 120, 20);
-                            int bw = 170, by = r.Y + 36;
-                            using (SolidBrush tb = new SolidBrush(Color.FromArgb(60, cAccent))) g.FillRectangle(tb, memX, by, bw, 5);
+                            Txt(g, b2, fCN, down ? cGray : cYellow, ax, r.Y + 8, 120, 20);
+                            int bw = 150, by = r.Y + 36;
+                            // 条：整条（红）= 之前，灰色那段 = 之后剩下的
+                            using (SolidBrush tb = new SolidBrush(Color.FromArgb(150, cRed))) g.FillRectangle(tb, memX, by, bw, 5);
                             int fw = x.Before > 0 ? (int)Math.Round(bw * Math.Min(1, x.After / x.Before)) : 0;
-                            g.FillRectangle(x.After < x.Before ? bLv[0] : bLv[1], memX, by, Math.Max(2, fw), 5);
+                            using (SolidBrush ab = new SolidBrush(down ? cGray : cYellow)) g.FillRectangle(ab, memX, by, Math.Max(2, fw), 5);
                             double fr = x.Before - x.After;
-                            Txt(g, fr > 0 ? "收回 " + FmtMB(fr) : "没有降下来", fCN, fr > 0 ? cGray : cYellow, memX + bw + 10, r.Y + 28, 150, 20);
+                            int rx = memX + bw + 16;
+                            if (fr > 0)
+                            {
+                                Txt(g, "收回", fCN, cGray, rx, r.Y + 7, 40, 20);
+                                Txt(g, FmtMB(fr), fTagB, cCyan, rx + 36, r.Y + 5, 110, 22);
+                                Txt(g, "降低", fCN, cGray, rx, r.Y + 30, 40, 20);
+                                Txt(g, string.Format("{0:N0}%", 100 * fr / Math.Max(1, x.Before)), fTagB, cCyan, rx + 36, r.Y + 28, 110, 22);
+                            }
+                            else Txt(g, "没有降下来", fCN, cYellow, rx, r.Y + 18, 150, 20);
                         }
                         else if (x.File != null) Txt(g, "双击打开", fCN, cGray, memX, r.Y, 200, r.Height);
                         Pill(g, x.Result, lc, new Rectangle(cw - 132, r.Y + (r.Height - 24) / 2, 116, 24), false);
