@@ -20,7 +20,9 @@ namespace WatchDog
             lvG.Scrolled += delegate { WatchActivity(1); };
             lv.Scrolled += delegate { WatchActivity(2); };
             lvG.MouseDown += delegate { watchTouch = DateTime.Now; };
-            lv.MouseDown += delegate { watchTouch = DateTime.Now; };
+            // 上面展开着时点了下面的列表（含表头）= 注意力换到下面；平时点一下只算"还在用"
+            lv.MouseDown += delegate { if (watchFold == 1) WatchActivity(2); else watchTouch = DateTime.Now; };
+            lv.ColumnClick += delegate { if (watchFold == 1) WatchActivity(2); };
             watchHead.MouseClick += WatchHeadClick;
             watchHead.MouseMove += (s, e) => { Cursor c = LockRect().Contains(e.Location) || watchFold == 2 ? Cursors.Hand : Cursors.Default; if (watchHead.Cursor != c) watchHead.Cursor = c; };
             watchAnimT = new Timer(); watchAnimT.Interval = 15; watchAnimT.Tick += delegate { StepWatchAnim(); };
@@ -34,8 +36,8 @@ namespace WatchDog
         {
             watchTouch = DateTime.Now;
             if (watchLock || watchFold == mode || splitDrag) return;
+            if (mode == 2 && watchFold == 0 && lv.Items.Count == 0) return;
             if (mode == 1 && lvG.Items.Count <= watchShown) return;   // 上面的列表本来就全显示了，不用让位置
-            if (mode == 2 && watchFold == 1) return;                  // 下面的列表收着时滚不到它
             SetWatchFold(mode);
         }
 
@@ -64,8 +66,8 @@ namespace WatchDog
             watchBox.Height = cur + step;
         }
 
-        // 标题条右边、统计文字左边的按钮
-        Rectangle LockRect() { return new Rectangle(watchHead.Width - 430 - 112, 5, 100, 21); }
+        // 标题条最右边（列表右上角）的按钮
+        Rectangle LockRect() { return new Rectangle(watchHead.Width - 106, 5, 104, 21); }
 
         void WatchHeadClick(object s, MouseEventArgs e)
         {

@@ -761,9 +761,22 @@ namespace WatchDog
             g.DrawImage(Shield(worst, 24), 0, 3);
             Txt(g, "重点监控", fCNbig, cText, 30, 0, 100, h - 4);
             int x = 30 + TextRenderer.MeasureText("重点监控", fCNbig).Width + 4;
-            Txt(g, watchFold == 2 ? "// 已收起 · 点这里展开（停下 " + FoldIdleSec + " 秒后自动展开）" : "// WATCHLIST  看门猫专项修复盯着的程序，出问题会被处理", fCN, watchFold == 2 ? cCyan : cGray, x, 2, w - x - 430 - 118, h - 4);
+            // 右上角：折叠开关；它左边是三种状态的个数（彩色小方块 + 个数，0 个的变暗）
             PaintLockButton(g);
-            Txt(g, string.Format("{0} 个程序（{1} 个自动处理） · {5} 正常 {2} · 黄 留意 {3} · 红 出问题 {4}", n, au, cnt[0], cnt[1], cnt[2], Theme.OkName), fCN, cGray, w - 430, 2, 430, h - 4, tfR);
+            int rx = LockRect().X - 16;
+            string[] names = { "正常", "留意", "出问题" }; Color[] cols = { cCyan, cYellow, cRed };
+            for (int i = 2; i >= 0; i--)
+            {
+                string num = cnt[i].ToString();
+                int nw = TextRenderer.MeasureText(num, fCNb).Width, lw = TextRenderer.MeasureText(names[i], fCN).Width;
+                rx -= nw; Txt(g, num, fCNb, cnt[i] > 0 ? cols[i] : cGray, rx, 2, nw + 4, h - 4);
+                rx -= lw - 4; Txt(g, names[i], fCN, cnt[i] > 0 ? cText : cGray, rx, 2, lw + 4, h - 4);
+                rx -= 12;
+                using (SolidBrush b = new SolidBrush(cnt[i] > 0 ? cols[i] : Mix(cBg, cols[i], 0.35f))) g.FillRectangle(b, rx, h / 2 - 5, 8, 8);
+                rx -= 16;
+            }
+            string sub = watchFold == 2 ? "// 已收起 · 点这里展开（停下 " + FoldIdleSec + " 秒后自动展开）" : "// WATCHLIST · " + n + " 个程序";
+            Txt(g, sub, fCN, watchFold == 2 ? cCyan : cGray, x, 2, Math.Max(10, rx - x - 8), h - 4);
             g.FillRectangle(bDimLine, 0, h - 2, w, 1);
             g.FillRectangle(bLv[Lx(worst)], 0, h - 3, 118, 3);
         }
