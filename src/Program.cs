@@ -25,8 +25,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("WatchCat 看门猫 · 内存泄漏体检和修复")]
 [assembly: System.Reflection.AssemblyCompany("yifanovo")]
 [assembly: System.Reflection.AssemblyCopyright("yifanovo.com")]
-[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.3.0")]
 
 namespace WatchDog
 {

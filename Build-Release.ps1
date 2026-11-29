@@ -2,8 +2,8 @@
 #   release\WatchCat-Setup-v<version>.exe  installer (the package below embedded; installs per user, no admin, uninstalls from Windows Settings)
 #   release\WatchCat-v<version>.zip        the same files as a plain zip, for people who'd rather unzip it themselves
 # Contains the exe and the scripts it needs, nothing personal (no data\, logs, your rules, notes, avatar or profile).
-#   .\Build-Release.ps1 -Version 1.1.2
-param([string]$Version = '1.1.2')
+#   .\Build-Release.ps1 -Version 1.1.3
+param([string]$Version = '1.1.3')
 $ErrorActionPreference = 'Stop'
 $dir = $PSScriptRoot
 

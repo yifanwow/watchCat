@@ -16,14 +16,14 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("WatchCat 安装程序")]
 [assembly: AssemblyProduct("WatchCat")]
-[assembly: AssemblyVersion("1.1.2.0")]
-[assembly: AssemblyFileVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.1.3.0")]
+[assembly: AssemblyFileVersion("1.1.3.0")]
 
 namespace WatchCatSetup
 {
     static class App
     {
-        public const string Version = "1.1.2";
+        public const string Version = "1.1.3";
         public const string Name = "WatchCat";
         public const string Exe = "WatchDog.exe";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchCat";
