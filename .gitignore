@@ -13,5 +13,6 @@ ignore.json
 notes.json
 profile.json
 avatar.png
+steam-avatar.png
 # Download packages built by Build-Release.ps1
 release/

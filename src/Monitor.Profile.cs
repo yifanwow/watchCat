@@ -1,4 +1,4 @@
-// 右上角"当前用户"：头像（点击上传）、名称（点击修改）、设备信息。不是登录，只是展示
+// 右上角"当前用户"：头像（点击上传）、名称（点击修改）、设备信息；右上角可以用 Steam 登录换成 Steam 昵称和头像（Monitor.Steam.cs）
 // 头像存在 avatar.png，名称存在 profile.json（都只在本机，不上传）
 using System;
 using System.Collections.Generic;
@@ -43,6 +43,7 @@ namespace WatchDog
                     Dictionary<string, object> d = Json.Parse(Json.ReadFile(ProfilePath)) as Dictionary<string, object>;
                     string n = d != null ? Json.Str(d, "name") : null;
                     if (!string.IsNullOrEmpty(n)) userName = n;
+                    LoadSteam(d);
                 }
             }
             catch { }
@@ -113,23 +114,32 @@ namespace WatchDog
             return t.TotalDays >= 1 ? string.Format("{0} 天 {1} 小时", (int)t.TotalDays, t.Hours) : t.TotalHours >= 1 ? string.Format("{0} 小时 {1} 分", (int)t.TotalHours, t.Minutes) : string.Format("{0} 分钟", (int)t.TotalMinutes);
         }
 
-        void SetAvatar(string file, bool save)
+        // 居中裁成正方形再缩到 128×128
+        static Bitmap MakeAvatar(Image src)
         {
             Bitmap b = new Bitmap(128, 128);
-            using (Image src = Image.FromFile(file))
             using (Graphics g = Graphics.FromImage(b))
             {
-                // 居中裁成正方形再缩小
                 int s = Math.Min(src.Width, src.Height);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.DrawImage(src, new Rectangle(0, 0, 128, 128), new Rectangle((src.Width - s) / 2, (src.Height - s) / 2, s, s), GraphicsUnit.Pixel);
             }
+            return b;
+        }
+        void SetAvatar(string file, bool save)
+        {
+            Bitmap b;
+            using (Image src = Image.FromFile(file)) b = MakeAvatar(src);
             if (save) b.Save(AvatarPath, ImageFormat.Png);
             Bitmap old = avatar; avatar = b; if (old != null) old.Dispose();
         }
 
         void ProfileClick(object s, MouseEventArgs e)
         {
+            // 右上角 Steam 徽章；登录了 Steam 时点头像 / 名字也是 Steam 菜单（头像和昵称跟着 Steam）
+            if (!demoMode && (SteamBadgeRect(profile.Width).Contains(e.Location) || (SteamOn && e.Y >= AvY && e.Y < AvY + AvS && e.X >= AvX && e.X < profile.Width - 110)))
+            { SteamClick(e); return; }
+            if (e.Button != MouseButtons.Left) return;
             if (e.X >= AvX && e.X < AvX + AvS && e.Y >= AvY && e.Y < AvY + AvS)
             {
                 using (OpenFileDialog dlg = new OpenFileDialog())
@@ -146,8 +156,7 @@ namespace WatchDog
                 string ans = Prompt("当前用户", "显示的名称：", userName);
                 if (string.IsNullOrWhiteSpace(ans)) return;
                 userName = ans.Trim().Length > 24 ? ans.Trim().Substring(0, 24) : ans.Trim();
-                Dictionary<string, object> d = new Dictionary<string, object>(); d["name"] = userName;
-                try { Json.WriteFile(ProfilePath, d); } catch (Exception ex) { Say("没能保存：" + ex.Message); }
+                SaveProfile();
                 profile.Invalidate();
             }
         }
@@ -164,7 +173,8 @@ namespace WatchDog
                 g.FillPath(bDeep, path);
                 Region keep = g.Clip;
                 g.SetClip(path, CombineMode.Intersect);
-                if (avatar != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(avatar, AvX, AvY, AvS, AvS); }
+                Bitmap av = ShownAvatar;
+                if (av != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(av, AvX, AvY, AvS, AvS); }
                 else
                 {
                     g.FillEllipse(bDimLine, AvX + 24, AvY + 12, 24, 24);
@@ -174,11 +184,11 @@ namespace WatchDog
                 g.Clip = keep; keep.Dispose();
                 g.DrawPolygon(pCyanThin, cut);
             }
-            if (avatar == null) Txt(g, "点击上传", fCN, cGray, AvX, AvY + AvS - 20, AvS, 16, tfC);
+            if (ShownAvatar == null) Txt(g, "点击上传", fCN, cGray, AvX, AvY + AvS - 20, AvS, 16, tfC);
 
             int x = AvX + AvS + 14, tw = w - x - 14;
-            Txt(g, userName, fCNbig, cCyan, x, AvY - 2, tw - 70, 26);
-            Badge(g, "ONLINE", 0, w - 84, AvY, 70, 18);
+            Txt(g, ShownName, fCNbig, cCyan, x, AvY - 2, tw - 100, 26);
+            if (demoMode) Badge(g, "ONLINE", 0, w - 84, AvY, 70, 18); else PaintSteamBadge(g, w);
             TimeSpan up = TimeSpan.FromMilliseconds(Native.GetTickCount64());
             DateTime boot = DateTime.Now - up;
             Row(g, "OS", osName, x, AvY + 26, tw);
