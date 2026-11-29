@@ -14,7 +14,9 @@ Windows 内存泄漏"体检 + 修复"工具：程序内存泄漏、驱动（内�
 
 ## 下载
 
-到 [Releases](https://github.com/yifanwow/watchDog/releases) 下载最新的 `WatchDog-v版本号.zip`，解压到一个固定的文件夹，双击 `WatchDog.exe` 就能用，不用安装任何东西（需要 Windows 10 / 11）。
+到 [Releases](https://github.com/yifanwow/watchDog/releases) 下载最新的 `WatchCat-Setup-v版本号.exe`，双击安装：装在用户目录（默认 `%LOCALAPPDATA%\Programs\WatchCat`），不需要管理员，开始菜单和桌面会有 WatchCat，卸载在"Windows 设置 → 应用"里（可以选择保留记录）。升级时直接运行新版安装程序，记录、自己的规则和头像都会保留。也可以下载 `WatchCat-v版本号.zip` 解压到一个固定的文件夹，双击 `WatchDog.exe` 直接用。需要 Windows 10 / 11，不用另外安装任何东西。
+
+批量部署：`WatchCat-Setup-v版本号.exe --silent [--dir 路径] [--no-desktop] [--no-launch]`；静默卸载：`Uninstall.exe --uninstall --quiet [--wipe]`（加 `--wipe` 才删记录）。
 
 - 程序没有付费的代码签名，第一次打开时 Windows 可能提示"已保护你的电脑"：点"更多信息" → "仍要运行"。
 - 解压后不要再挪文件夹：看门猫的计划任务会记住这个位置。
@@ -35,7 +37,7 @@ Windows 内存泄漏"体检 + 修复"工具：程序内存泄漏、驱动（内�
 
 | 文件 | 作用 |
 |---|---|
-| `Build-Release.ps1` | 打下载包：编译后把 exe 和需要的脚本打成 `release/WatchDog-v版本号.zip`（只放白名单里的文件，个人数据不会进去） |
+| `Build-Release.ps1` | 打下载包：编译后把 exe 和需要的脚本打成 `release/WatchCat-v版本号.zip`，再把同样的文件嵌进安装程序 `release/WatchCat-Setup-v版本号.exe`（`setup/Setup.cs`）。只放白名单里的文件，个人数据不会进去 |
 | `Build-Exe.ps1` | 把 `src/` 里的 C# 代码编译成 `WatchDog.exe`，并生成图标（exe 不进 git，自己生成） |
 | `WatchDog.exe`（源码在 `src/`） | **监控窗口**（赛博朋克风格：红黑底 + 荧光蓝）。顶部内存（大卡片，含占用最多的程序）/ CPU / 磁盘 / 内核卡片；右侧"体检结论"上方是看门猫的状态和"心跳"（最近每次后台检查），下面直接告诉你电脑是否健康、有哪些问题；程序列表默认把有问题的排在最前；选中程序可看 24 小时曲线、原因和修复按钮 |
 | `MemWatchdog.ps1` | **看门猫**：按规则检查，`auto: true` 的规则命中时自动修复；同时记录历史数据给监控窗口用 |
