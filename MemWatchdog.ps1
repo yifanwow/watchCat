@@ -77,7 +77,8 @@ function Get-TargetMB($name) {
 }
 
 # Largest handle count among the rule's processes ("svc:Name" = the process hosting that service). $null = not running.
-function Get-TargetHandles($name) {
+# $total: the sum over all processes with that name instead (rules made in the WatchCat window: "handlesTotal": true)
+function Get-TargetHandles($name, $total) {
     if ($name -like 'svc:*') {
         $svc = Get-CimInstance Win32_Service -Filter "Name='$($name.Substring(4))'" -ErrorAction SilentlyContinue
         if (-not $svc -or $svc.ProcessId -eq 0) { return $null }
@@ -87,6 +88,7 @@ function Get-TargetHandles($name) {
     }
     $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
     if (-not $procs) { return $null }
+    if ($total) { return ($procs | Measure-Object HandleCount -Sum).Sum }
     ($procs | Measure-Object HandleCount -Maximum).Maximum
 }
 
@@ -99,7 +101,7 @@ function Test-Rule($r) {
         if ($w.minMB) { if ($mb -lt $w.minMB) { return $null }; $why += ('{0} {1} MB >= {2} MB' -f $w.process, $mb, $w.minMB) }
         # handles: the single process with the most handles (only one of the 4 nvcontainer processes leaks)
         if ($w.minHandles) {
-            $hc = Get-TargetHandles $w.process
+            $hc = Get-TargetHandles $w.process $w.handlesTotal
             if ($null -eq $hc -or $hc -lt $w.minHandles) { return $null }
             $why += ('{0} {1} handles >= {2}' -f $w.process, $hc, $w.minHandles)
         }

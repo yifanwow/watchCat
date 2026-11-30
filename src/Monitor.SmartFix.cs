@@ -353,7 +353,7 @@ namespace WatchDog
             if (name == null) { Say("先在列表里选一个程序。"); return; }
             if (Protected.Contains(name)) { Say(name + " 是系统关键进程，不能为它建重启规则。"); return; }
             ProcRow row; rows.TryGetValue(name, out row);
-            double cur = row != null ? row.PrivMB : 0;
+            double cur = row != null ? row.PrivMB : 0; int curH = row != null ? row.Handles : 0;   // 句柄：同名进程合计（和句柄泄漏的判断一致）
             // 它是什么：服务 / 普通程序；路径、启动参数、谁带起来的
             string svc = name.StartsWith("svc:") ? name.Substring(4) : (row != null && row.Count == 1 ? Native.ServiceOfPid(row.Pid) : null);
             LaunchInfo li = name.StartsWith("svc:") ? null : LaunchOf(name);
@@ -413,14 +413,19 @@ namespace WatchDog
                 List<Rectangle> hits = new List<Rectangle>();   // 0-2 处理方式，3.. 一组里的项，最后一个：自动处理开关
                 for (int i = 0; i < 3; i++) hits.Add(new Rectangle(x0, yOpt + i * 30, w - 44, 28));
                 for (int i = 0; i < items.Count; i++) hits.Add(new Rectangle(x0 + 24, yItems + i * 30, w - 68, 28));
-                Rectangle autoR = new Rectangle(x0 + 300, yLimit, 300, 30);
+                Rectangle autoR = new Rectangle(x0 + 384, yLimit, 300, 30);
                 hits.Add(autoR);
+                // 上限按内存还是按句柄（被判成句柄泄漏的默认按句柄）
+                bool byH = HandleLeaky(name);
+                Rectangle chipM = new Rectangle(x0 + 40, yLimit + 1, 76, 28), chipH = new Rectangle(x0 + 120, yLimit + 1, 76, 28);
+                hits.Add(chipM); hits.Add(chipH);
+                int iAuto = 3 + items.Count;
                 Func<int, bool> optOk = i => i == 0 ? svc == null : i == 1 ? svc != null : items.Count > 1;
 
                 TextBox limitBox = new TextBox();
                 limitBox.BorderStyle = BorderStyle.FixedSingle; limitBox.BackColor = cInput; limitBox.ForeColor = cText; limitBox.Font = fCNbig;
-                limitBox.Text = ((int)(Math.Ceiling(Math.Max(cur * 1.5, cur + 300) / 100) * 100)).ToString();
-                limitBox.SetBounds(Dpi.D(x0 + 92), Dpi.D(yLimit + 1), Dpi.D(90), Dpi.D(28));
+                limitBox.Text = (byH ? DefLimitHandles(curH) : DefLimitMB(cur)).ToString();
+                limitBox.SetBounds(Dpi.D(x0 + 204), Dpi.D(yLimit + 1), Dpi.D(90), Dpi.D(28));
                 body.Controls.Add(limitBox);
 
                 body.Paint += (s, e) =>
@@ -430,7 +435,7 @@ namespace WatchDog
                     if (ico != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(ico, x0, 42, 32, 32); }
                     Txt(g, name, fCNbig, cCyan, x0 + 42, 40, w - 200, 22);
                     string fb = FeedbackOf(name);
-                    Txt(g, string.Format("现在 {0:N0} MB · {1}", cur, fb == "ok" ? "上次重启后正常" : fb == "bad" ? "上次重启后不正常" : "还没重启过"), fCN, cGray, x0 + 42, 62, w - 200, 18);
+                    Txt(g, string.Format("现在 {0:N0} MB · 句柄 {2:N0} 个 · {1}", cur, fb == "ok" ? "上次重启后正常" : fb == "bad" ? "上次重启后不正常" : "还没重启过", curH), fCN, cGray, x0 + 42, 62, w - 200, 18);
                     // 查到的信息
                     string[,] facts = {
                         { "程序", path ?? "（拿不到路径）" },
@@ -468,7 +473,8 @@ namespace WatchDog
                     }
                     if (items.Count == 1) Txt(g, "（没找到同一个软件 / 同一家厂商正在运行的其他服务或程序）", fCN, cGray, x0 + 50, yItems + 30, 600, 28);
                     Txt(g, "超过", fCN, cText, x0, yLimit, 40, 30);
-                    Txt(g, "MB 时处理", fCN, cText, x0 + 188, yLimit, 100, 30);
+                    PaintModeChips(g, chipM, chipH, byH, hover == iAuto + 1 ? 0 : hover == iAuto + 2 ? 1 : -1);
+                    Txt(g, byH ? "个句柄时处理" : "MB 时处理", fCN, cText, x0 + 300, yLimit, 80, 30);
                     // 自动处理开关
                     Rectangle sw = new Rectangle(autoR.X, autoR.Y + 3, 44, 24);
                     using (GraphicsPath p = new GraphicsPath())
@@ -493,7 +499,17 @@ namespace WatchDog
                     if (hover < 0) return;
                     if (hover < 3) method = hover;
                     else if (hover < 3 + items.Count) items[hover - 3].On = !items[hover - 3].On;
-                    else auto = !auto;
+                    else if (hover == iAuto) auto = !auto;
+                    else
+                    {
+                        bool nh = hover == iAuto + 2;
+                        if (nh != byH)
+                        {
+                            string oldDef = (byH ? DefLimitHandles(curH) : DefLimitMB(cur)).ToString();
+                            byH = nh;
+                            if (limitBox.Text.Trim() == oldDef || limitBox.Text.Trim() == "") limitBox.Text = (byH ? DefLimitHandles(curH) : DefLimitMB(cur)).ToString();
+                        }
+                    }
                     body.Invalidate();
                 };
 
@@ -502,18 +518,18 @@ namespace WatchDog
                 Func<Dictionary<string, object>> buildRule = () =>
                 {
                     int limit;
-                    if (!int.TryParse(limitBox.Text.Trim(), out limit) || limit <= 0) { status = "上限请填一个正整数（单位 MB）"; statusColor = cYellow; body.Invalidate(); return null; }
+                    if (!int.TryParse(limitBox.Text.Trim(), out limit) || limit <= 0) { status = "上限请填一个正整数（单位：" + (byH ? "个" : "MB") + "）"; statusColor = cYellow; body.Invalidate(); return null; }
                     List<Dictionary<string, object>> steps = plan();
                     Dictionary<string, object> fix = new Dictionary<string, object>();
                     if (method == 0) { fix["type"] = "restartProcess"; fix["label"] = "重启 " + name; if (args.Length > 0) fix["args"] = args; }
                     else if (method == 1) { fix["type"] = "restartService"; fix["service"] = svc; fix["label"] = "重启服务 " + svc; }
                     else { fix["type"] = "restartGroup"; fix["steps"] = steps; fix["label"] = "按顺序重启：" + StepsText(steps); }
-                    Dictionary<string, object> when = new Dictionary<string, object>(); when["process"] = name; when["minMB"] = limit;
+                    Dictionary<string, object> when = new Dictionary<string, object>(); when["process"] = name; when[byH ? "minHandles" : "minMB"] = limit; if (byH) when["handlesTotal"] = true;
                     Dictionary<string, object> rule = new Dictionary<string, object>();
                     rule["id"] = "my-" + name.Replace("svc:", "svc-").ToLowerInvariant();
-                    rule["title"] = name + " 内存过多（我的规则）";
+                    rule["title"] = name + (byH ? " 句柄过多（我的规则）" : " 内存过多（我的规则）");
                     rule["target"] = name; rule["when"] = when;
-                    rule["cause"] = "用规则向导建的：内存超过 " + limit + " MB 时" + Json.Str(fix, "label") + "。";
+                    rule["cause"] = "用规则向导建的：" + (byH ? "句柄超过 " + limit + " 个" : "内存超过 " + limit + " MB") + "时" + Json.Str(fix, "label") + "。";
                     rule["fix"] = fix;
                     string[] run = steps.Select(st => Json.Str(st, "process")).Where(n => n != null).ToArray();
                     if (run.Length > 0) { Dictionary<string, object> v = new Dictionary<string, object>(); v["running"] = run.Cast<object>().ToList(); rule["verify"] = v; }
@@ -550,7 +566,7 @@ namespace WatchDog
                     catch (Exception ex) { status = "保存失败：" + ex.Message; statusColor = cYellow; body.Invalidate(); return; }
                     if (share) ShareRule(rule);
                     f.Close();
-                    Say("规则已保存到 rules.local.json：" + name + " 超过 " + Json.Str(Json.Obj(rule, "when"), "minMB") + " MB 时" + (auto ? "在你空闲时自动处理" : "提醒你") + "。\n可以在\"规则设置\"里修改或关掉。" + (share ? "\n\n规则内容已复制，粘贴到打开的 GitHub 页面里就能分享给其他人。" : ""));
+                    Say("规则已保存到 rules.local.json：" + name + (byH ? " 句柄超过 " + Json.Str(Json.Obj(rule, "when"), "minHandles") + " 个时" : " 超过 " + Json.Str(Json.Obj(rule, "when"), "minMB") + " MB 时") + (auto ? "在你空闲时自动处理" : "提醒你") + "。\n可以在\"规则设置\"里修改或关掉。" + (share ? "\n\n规则内容已复制，粘贴到打开的 GitHub 页面里就能分享给其他人。" : ""));
                     RefreshAll();
                 };
                 NewBtn(body, "保存规则", x0 + 120, h - 52, 120, delegate { save(false); }, true);

@@ -508,26 +508,22 @@ namespace WatchDog
         void AddWatch(string name, bool auto)
         {
             if (name == null) return;
-            ProcRow r; double cur = rows.TryGetValue(name, out r) ? r.PrivMB : 0;
-            int def = (int)(Math.Ceiling(Math.Max(cur * 1.5, cur + 300) / 100) * 100);
+            bool byH; int limit;
+            if (!PromptLimit(name, auto, out byH, out limit)) return;
             string what = auto ? "自动重启它" : "提醒你";
-            string ans = Prompt("监控这个程序",
-                string.Format("让看门猫监控 {0}（现在 {1:N0} MB）。\n\n内存超过多少 MB 时{2}？\n\n看门猫每 10 分钟检查一次，也会专门记录它的内存走势。", name, cur, what), def.ToString());
-            if (string.IsNullOrEmpty(ans)) return;
-            int limit;
-            if (!int.TryParse(ans.Trim(), out limit) || limit <= 0) { Say("请输入一个正整数（单位 MB）。"); return; }
+            string cond = byH ? "句柄超过 " + limit.ToString("N0") + " 个" : "内存超过 " + limit + " MB";
             List<Dictionary<string, object>> list;
             try { list = ReadLocalRules().Where(d => Json.Str(d, "id") != "watch-" + name).ToList(); } catch (Exception ex) { Say(ex.Message); return; }
             Dictionary<string, object> fix = new Dictionary<string, object>();
             if (name.StartsWith("svc:")) { fix["type"] = auto ? "restartService" : "none"; fix["service"] = name.Substring(4); fix["label"] = "重启服务 " + name.Substring(4); }
             else { fix["type"] = auto ? "restartProcess" : "none"; fix["label"] = auto ? "重启 " + name : "方便时手动重启 " + name; }
-            Dictionary<string, object> when = new Dictionary<string, object>(); when["process"] = name; when["minMB"] = limit;
+            Dictionary<string, object> when = new Dictionary<string, object>(); when["process"] = name; when[byH ? "minHandles" : "minMB"] = limit; if (byH) when["handlesTotal"] = true;
             Dictionary<string, object> rule = new Dictionary<string, object>();
-            rule["id"] = "watch-" + name; rule["title"] = name + " 超过监控上限"; rule["target"] = name; rule["when"] = when;
-            rule["cause"] = "你在监控窗口里设置的：内存超过 " + limit + " MB 时" + what + "。"; rule["fix"] = fix; rule["auto"] = auto;
+            rule["id"] = "watch-" + name; rule["title"] = name + (byH ? " 句柄超过监控上限" : " 超过监控上限"); rule["target"] = name; rule["when"] = when;
+            rule["cause"] = "你在监控窗口里设置的：" + cond + " 时" + what + "。"; rule["fix"] = fix; rule["auto"] = auto;
             list.Add(rule);
             try { WriteLocalRules(list); } catch (Exception ex) { Say("保存 rules.local.json 失败：" + ex.Message); return; }
-            Say(string.Format("已加入看门猫监控：{0} 超过 {1} MB 时{2}。\n规则保存在 rules.local.json，可以随时在右键菜单里取消。", name, limit, what));
+            Say(string.Format("已加入看门猫监控：{0} {1} 时{2}。\n规则保存在 rules.local.json，可以随时在右键菜单里取消。", name, cond, what));
             RefreshAll();
         }
         void RemoveWatch(string name)

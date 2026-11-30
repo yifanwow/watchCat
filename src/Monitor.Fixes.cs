@@ -16,7 +16,7 @@ namespace WatchDog
         {
             cur = -1; limit = r.MinMB > 0 ? r.MinMB : r.MinFileMB > 0 ? r.MinFileMB : r.MinHandles;
             if (r.MinFileMB > 0 && r.File != null) { double? f; if (fileMB.TryGetValue(r.File, out f) && f != null) cur = f.Value; }
-            else if (r.Process != null) { ProcRow row; if (rows.TryGetValue(r.Process, out row)) cur = r.MinMB > 0 || r.MinHandles <= 0 ? row.PrivMB : row.HMax; }
+            else if (r.Process != null) { ProcRow row; if (rows.TryGetValue(r.Process, out row)) cur = r.MinMB > 0 || r.MinHandles <= 0 ? row.PrivMB : r.HandlesTotal ? row.Handles : row.HMax; }
             return cur >= 0;
         }
         // 现在 / 上限；拿不到或没有上限返回 -1

@@ -77,6 +77,9 @@ namespace WatchDog
                         menu.Close();
                         break;
                     }
+                case "limith": snapForceH = true; goto case "limit";
+                case "wizardh": snapForceH = true; goto case "wizard";
+                case "limit": { bool bh; int lm; PromptLimit(pick ?? "vivaldi", false, out bh, out lm); } break;
                 case "prompt": Prompt("监控这个程序", "让看门猫监控 CorsairCpuIdService（现在 52 MB）。\n\n内存超过多少 MB 时提醒你？", "500"); break;
             }
             snapFile = null; snapPick = null;
@@ -163,6 +166,67 @@ namespace WatchDog
                 return ok;
             }
         }
+        // ---------- 上限按什么算：内存（MB）或句柄（个） ----------
+        // 被判成句柄泄漏的程序默认按句柄，其他默认按内存
+        bool snapForceH;   // 自测：--window limith / wizardh 当成句柄泄漏的程序
+        bool HandleLeaky(string name) { Issue i; return snapForceH || (name != null && resIssues.TryGetValue(name, out i) && i.Title.Contains("句柄")); }
+        static int DefLimitMB(double mb) { return (int)(Math.Ceiling(Math.Max(mb * 1.5, mb + 300) / 100) * 100); }
+        static int DefLimitHandles(int h) { return (int)(Math.Ceiling(Math.Max(h * 1.5, h + 2000) / 1000.0) * 1000); }
+        // 两个小切换块"内存 | 句柄"（逻辑像素），选中的高亮
+        void PaintModeChips(Graphics g, Rectangle mem, Rectangle hnd, bool byH, int hover)
+        {
+            Rectangle[] rs = { mem, hnd }; string[] t = { "按内存", "按句柄" };
+            for (int i = 0; i < 2; i++)
+            {
+                bool on = (i == 1) == byH;
+                if (on) g.FillRectangle(bAcc, rs[i]); else if (hover == i) g.FillRectangle(bDeep, rs[i]);
+                g.DrawRectangle(on ? pAcc : pAccDim, rs[i]);
+                Txt(g, t[i], fCNb, on ? cBg : cGray, rs[i].X, rs[i].Y, rs[i].Width, rs[i].Height, tfC);
+            }
+        }
+        // 右键"超过上限时提醒 / 自动重启"：选按内存还是按句柄，填上限。取消返回 false
+        bool PromptLimit(string name, bool auto, out bool byH, out int limit)
+        {
+            ProcRow r; rows.TryGetValue(name, out r);
+            double mb = r != null ? r.PrivMB : 0; int hc = r != null ? r.Handles : 0;   // 句柄：同名进程合计
+            bool mode = HandleLeaky(name);
+            string what = auto ? "自动重启它" : "提醒你";
+            const int w = 520, h = 268;
+            bool ok = false; int hover = -1;
+            BufferedPanel body;
+            using (Form f = NewWindow("NOTICE", "监控这个程序", w, h, out body))
+            {
+                Rectangle cm = new Rectangle(22, 118, 84, 28), ch = new Rectangle(112, 118, 84, 28);
+                TextBox tb = NewBox(body, 22, 158, 150, (mode ? DefLimitHandles(hc) : DefLimitMB(mb)).ToString());
+                body.Paint += (s, e) =>
+                {
+                    Graphics g = e.Graphics;
+                    Txt(g, string.Format("让看门猫监控 {0}（现在内存 {1:N0} MB · 句柄 {2:N0} 个）。\n看门猫每 10 分钟检查一次，也会专门记录它的走势。", name, mb, hc), fCN, cText, 22, 44, w - 44, 44, tfW);
+                    Txt(g, mode ? "句柄超过多少个时" + what + "？（同名进程合计；句柄泄漏的程序内存不一定高）" : "内存超过多少 MB 时" + what + "？", fCN, cGray, 22, 90, w - 44, 22, tfL);
+                    PaintModeChips(g, cm, ch, mode, hover);
+                    Txt(g, mode ? "个句柄" : "MB", fCN, cText, 182, 158, 80, 28);
+                };
+                body.MouseMove += (s, e) => { int hv = cm.Contains(e.Location) ? 0 : ch.Contains(e.Location) ? 1 : -1; if (hv != hover) { hover = hv; body.Cursor = hv >= 0 ? Cursors.Hand : Cursors.Default; body.Invalidate(); } };
+                body.MouseClick += (s, e) =>
+                {
+                    if (hover < 0 || (hover == 1) == mode) return;
+                    string oldDef = (mode ? DefLimitHandles(hc) : DefLimitMB(mb)).ToString();
+                    mode = hover == 1;
+                    if (tb.Text.Trim() == oldDef || tb.Text.Trim() == "") tb.Text = (mode ? DefLimitHandles(hc) : DefLimitMB(mb)).ToString();
+                    tb.Focus(); tb.SelectAll(); body.Invalidate();
+                };
+                Button bYes = NewBtn(body, "确定", w - 22 - 118 - 126, h - 46, 118, delegate { ok = true; f.Close(); }, true);
+                Button bNo = NewBtn(body, "取消", w - 22 - 118, h - 46, 118, delegate { f.Close(); }, false);
+                f.AcceptButton = bYes; f.CancelButton = bNo;
+                f.Shown += delegate { tb.Focus(); tb.SelectAll(); };
+                f.ShowDialog(this);
+                byH = mode; limit = 0;
+                if (!ok) return false;
+                if (!int.TryParse(tb.Text.Trim(), out limit) || limit <= 0) { Say("请输入一个正整数（单位：" + (mode ? "个" : "MB") + "）。"); return false; }
+                return true;
+            }
+        }
+
         // 输入框：取消返回 null
         string Prompt(string title, string msg, string def)
         {
