@@ -277,7 +277,7 @@ $prevH = @{}
 if (Test-Path $statePath) { try { foreach ($r in (Import-Csv $statePath)) { $prevH[[int]$r.Pid] = $r } } catch {} }
 $kNow = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -ErrorAction SilentlyContinue
 $poolNow = if ($kNow) { [int]($kNow.PoolPagedBytes / 1MB) } else { 0 }
-$hState = @(); $surge = @()
+$hState = @(); $surge = @(); $steady = @()
 foreach ($p in $all) {
     $h = $p.HandleCount
     if ($h -lt 1000) { continue }
@@ -291,6 +291,8 @@ foreach ($p in $all) {
     if ($h -ge 3000 -and $g0 -ge 300 -and ($g -ge 2000 -or ($g -ge 1000 -and $g -ge 0.25 * $h1) -or ($kg -ge 50 -and $g -ge 500))) {
         $surge += [pscustomobject]@{ P = $p; G = $g; G0 = $g0; KG = $kg }
     }
+    # 稳定上涨（不一定暴涨，比如 NVIDIA 显示容器关屏时每 10 分钟 +200）：连续两次都涨，记一次"是谁打开的"
+    if ($h -ge 3000 -and $g -ge 150 -and $g0 -ge 150) { $steady += [pscustomobject]@{ P = $p; G = $g; G0 = $g0; KG = $kg } }
 }
 $hState | Export-Csv -Path $statePath -NoTypeInformation -Encoding UTF8
 $incDir = Join-Path $dataDir 'incidents'
@@ -302,6 +304,25 @@ foreach ($sg in ($surge | Sort-Object G -Descending | Select-Object -First 2)) {
     }
     $why = '看门狗自动记录：句柄 10 分钟 +{0:N0}（再之前 10 分钟 +{1:N0}），现在 {2:N0}；内核分页池 10 分钟 {3:+#,0;-#,0;0} MB' -f $sg.G, $sg.G0, $sg.P.HandleCount, $sg.KG
     try { & (Join-Path $PSScriptRoot 'Capture-Handles.ps1') -Id $sg.P.Id -Reason $why | Out-Null } catch { Log ("CAPTURE failed for {0}: {1}" -f $sg.P.ProcessName, $_.Exception.Message) }
+}
+# 句柄来源（Trace-Handles.ps1：用系统自带 wpr 录 30 秒句柄创建的调用栈，找出是哪个模块在漏）：
+# 单独起一个隐藏的进程去录，不拖慢这次检查。每个程序 6 小时内最多一次，全天最多 4 次，每次只录一个
+if ($steady -and -not $noAct) {
+    # 每次启动都在 data\incidents\ 留一个记号文件 .trace-程序名（录失败了也不会每 10 分钟重试）
+    if (-not (Test-Path $incDir)) { New-Item -ItemType Directory -Path $incDir -Force | Out-Null }
+    $today = @(Get-ChildItem $incDir -Filter '.trace-*' -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).Date }).Count
+    foreach ($sd in ($steady | Sort-Object G -Descending)) {
+        if ($today -ge 4) { break }
+        $safe = ($sd.P.ProcessName -replace '[^\w\.\-]', '_')
+        $mark = Join-Path $incDir ".trace-$safe"
+        if ((Test-Path $mark) -and (Get-Item $mark -Force).LastWriteTime -gt (Get-Date).AddHours(-6)) { continue }
+        Set-Content -Path $mark -Value (Get-Date -Format s)
+        $why = '看门狗自动记录：句柄连续上涨，10 分钟 +{0:N0}（再之前 10 分钟 +{1:N0}），现在 {2:N0}；内核分页池 10 分钟 {3:+#,0;-#,0;0} MB' -f $sd.G, $sd.G0, $sd.P.HandleCount, $sd.KG
+        $args1 = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Id {1} -Reason "{2}"' -f (Join-Path $PSScriptRoot 'Trace-Handles.ps1'), $sd.P.Id, ($why -replace '"', "'")
+        try { Start-Process powershell.exe -ArgumentList $args1 -WindowStyle Hidden; Log ("TRACE {0} #{1} handles {2}: {3}" -f $sd.P.ProcessName, $sd.P.Id, $sd.P.HandleCount, $why) }
+        catch { Log ("TRACE failed for {0}: {1}" -f $sd.P.ProcessName, $_.Exception.Message) }
+        break
+    }
 }
 $groups = foreach ($g in ($all | Group-Object ProcessName)) {
     $cpuSec = 0.0; $handles = 0

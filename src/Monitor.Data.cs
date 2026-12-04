@@ -444,6 +444,7 @@ namespace WatchDog
                         if (n.Length <= 16) continue;
                         n = n.Substring(16);                                  // 去掉 "yyyyMMdd-HHmmss-"
                         if (n.StartsWith("leak-")) n = n.Substring(5);        // 内存泄漏分析：yyyyMMdd-HHmmss-leak-程序名
+                        else if (n.StartsWith("trace-")) n = n.Substring(6);  // 句柄来源跟踪：yyyyMMdd-HHmmss-trace-程序名
                         inc[n] = f.FullName;
                     }
             }

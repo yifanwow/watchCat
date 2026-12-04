@@ -14,6 +14,7 @@ $allowed = @{
     'Fix-NvTopps.ps1'         = @('Quiet')
     'Analyze-Leak.ps1'        = @('Name', 'Id', 'Open')
     'Capture-Handles.ps1'     = @('Name', 'Id', 'Reason', 'Open')
+    'Trace-Handles.ps1'       = @('Name', 'Id', 'Seconds', 'Reason', 'Open', 'KeepEtl')
 }
 $queue = Join-Path $PSScriptRoot 'data\queue'
 $log = Join-Path $PSScriptRoot 'data\queue.log'
