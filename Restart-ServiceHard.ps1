@@ -3,6 +3,11 @@
 # this one service, so other services sharing the same svchost are never taken down.
 # Needs admin. Usage: Restart-ServiceHard.ps1 -Name Audiosrv
 param([Parameter(Mandatory)][string]$Name)
+# "WpnUserService_*": per-user services carry a suffix that changes every logon - pick the running instance
+if ($Name -match '\*') {
+    $Name = @(Get-Service -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' -and $_.Name -notmatch '\*' } | Select-Object -ExpandProperty Name -First 1)[0]
+    if (-not $Name) { Write-Host 'no running service matches'; exit 1 }
+}
 
 $svc = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction SilentlyContinue
 if (-not $svc) { Write-Host "service not found: $Name"; exit 1 }

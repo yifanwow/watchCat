@@ -62,10 +62,17 @@ function Load-Ignored {
     $set
 }
 
+# The service behind "svc:Name". "svc:WpnUserService_*" = the running per-user instance (its suffix changes every logon).
+function Get-RuleService($name) {
+    $n = $name.Substring(4)
+    if ($n -match '\*') { $n = @(Get-Service -Name $n -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running' | Select-Object -ExpandProperty Name -First 1)[0]; if (-not $n) { return $null } }
+    Get-CimInstance Win32_Service -Filter "Name='$n'" -ErrorAction SilentlyContinue
+}
+
 # Current private memory of a rule's process ("svc:Name" = the process hosting that service). $null = not running.
 function Get-TargetMB($name) {
     if ($name -like 'svc:*') {
-        $svc = Get-CimInstance Win32_Service -Filter "Name='$($name.Substring(4))'" -ErrorAction SilentlyContinue
+        $svc = Get-RuleService $name
         if (-not $svc -or $svc.ProcessId -eq 0) { return $null }
         $p = Get-Process -Id $svc.ProcessId -ErrorAction SilentlyContinue
         if (-not $p) { return $null }
@@ -80,7 +87,7 @@ function Get-TargetMB($name) {
 # $total: the sum over all processes with that name instead (rules made in the WatchCat window: "handlesTotal": true)
 function Get-TargetHandles($name, $total) {
     if ($name -like 'svc:*') {
-        $svc = Get-CimInstance Win32_Service -Filter "Name='$($name.Substring(4))'" -ErrorAction SilentlyContinue
+        $svc = Get-RuleService $name
         if (-not $svc -or $svc.ProcessId -eq 0) { return $null }
         $p = Get-Process -Id $svc.ProcessId -ErrorAction SilentlyContinue
         if (-not $p) { return $null }

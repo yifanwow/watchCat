@@ -237,9 +237,23 @@ namespace WatchDog
             return m;
         }
 
-        // 服务所在的进程号；服务没运行返回 0
+        // 服务所在的进程号；服务没运行返回 0。
+        // 名字以 * 结尾（如 WpnUserService_*）：按前缀找，用于"每用户服务"——它们的名字带一个每次登录都会变的后缀
         public static int ServicePid(string name)
         {
+            if (name.EndsWith("*"))
+            {
+                string pre = name.TrimEnd('*');
+                try
+                {
+                    using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Services"))
+                        if (k != null)
+                            foreach (string s in k.GetSubKeyNames())
+                                if (s.Length > pre.Length && s.StartsWith(pre, StringComparison.OrdinalIgnoreCase)) { int p = ServicePid(s); if (p > 0) return p; }
+                }
+                catch { }
+                return 0;
+            }
             IntPtr scm = OpenSCManager(null, null, 0x0001);   // SC_MANAGER_CONNECT
             if (scm == IntPtr.Zero) return 0;
             try
