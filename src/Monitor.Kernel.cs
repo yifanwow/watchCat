@@ -133,10 +133,40 @@ namespace WatchDog
                 TagStat top = poolGrow.FirstOrDefault();
                 string with = KernelSuspects();
                 string sub = why + (with.Length > 0 ? " · 同时在漏句柄：" + with : top != null ? " · 涨最多：" + top.Name : "");
+                // 显卡内核（Gpbm / VdPN）在涨：本机已查明的规律——息屏时 explorer 在后台空转，显卡内核内存每小时涨约 200 MB，亮屏后停涨但不归还
+                TagStat gp = poolGrow.Concat(poolBig).FirstOrDefault(t => t.Name == "Gpbm" || t.Name == "VdPN");
+                if (gp != null && (poolGrow.Count == 0 || poolGrow[0].Name == "Gpbm" || poolGrow[0].Name == "VdPN") && (poolGrow.Count > 0 || gp.MB >= 1024))
+                {
+                    title = lvl >= 2 && badge != "过高" ? "显卡内核内存在涨（息屏时 explorer 空转）" : badge == "已停涨" ? "显卡内核内存涨过，现在已停" : "显卡内核内存" + (badge == "过高" || badge == "偏高" ? "占用" + badge : "在涨");
+                    sub = string.Format("{0} {1:N1} GB · {2}。原因：息屏时资源管理器 explorer 在后台空转，显卡内核里每帧的内存没释放。解法：息屏看守会自动重启 explorer 止涨{3}；已经涨上去的只能重启电脑收回",
+                        gp.Name, gp.MB / 1024, why, GuardNote());
+                }
                 kernelIssue = NewIssue(title, sub, lvl, null, "kernel");
                 // 找出涨得最多的标签属于哪个驱动（后台线程，只搜一次）
                 foreach (TagStat t in poolGrow.Take(2)) if (TagDesc(t.Name) == null) FindDriver(t.Tag);
             }
+        }
+        // 息屏看守（Watch-ScreenOff.ps1）最近 24 小时做了什么：从 data\display-power.log 读，1 分钟读一次
+        DateTime guardRead = DateTime.MinValue; string guardNote = "";
+        string GuardNote()
+        {
+            if ((DateTime.UtcNow - guardRead).TotalSeconds < 60) return guardNote;
+            guardRead = DateTime.UtcNow;
+            try
+            {
+                string f = Path.Combine(DataDir, "display-power.log");
+                int restarts = 0, traced = 0; DateTime since = DateTime.Now.AddHours(-24);
+                if (File.Exists(f))
+                    foreach (string line in File.ReadAllLines(f, Encoding.UTF8))
+                    {
+                        DateTime t; if (line.Length < 20 || !DateTime.TryParse(line.Substring(0, 19), out t) || t < since) continue;
+                        if (line.Contains("息屏看守") && line.Contains("，重启 explorer #")) restarts++;
+                        if (line.Contains("录 2 分钟内核内存来源")) traced++;
+                    }
+                guardNote = (restarts > 0 ? string.Format("（最近 24 小时已自动重启 {0} 次）", restarts) : "") + (traced > 0 ? "；已录下来源，在「现场报告」里" : "");
+            }
+            catch { guardNote = ""; }
+            return guardNote;
         }
         // 同时在漏句柄的程序（句柄占内核内存，内核内存涨往往就是它们引起的）
         string KernelSuspects()
@@ -265,6 +295,7 @@ namespace WatchDog
         // ---------- 标签说明 ----------
         // 常见的 Windows 自带标签（按前缀）。不认识的标签去已加载的驱动文件里搜
         static readonly string[][] KnownTags = {
+            new[] { "Gpbm", "显卡内核 dxgkrnl 的图形内存" }, new[] { "VdPN", "显卡内核的显示拓扑对象" },
             new[] { "MmSt", "文件映射，正常" }, new[] { "Mm", "内存管理" },
             new[] { "Ntf", "NTFS 文件系统" }, new[] { "NtF", "NTFS 文件系统" }, new[] { "FM", "文件过滤驱动，杀毒 / 同步盘" },
             new[] { "File", "文件对象" }, new[] { "Cont", "连续内存，显卡等驱动" }, new[] { "Etw", "事件跟踪" },

@@ -49,6 +49,12 @@ try {
 } catch { }
 
 if ($next -eq 1) {
+    # 息屏看守（Watch-ScreenOff.ps1）：盯 explorer / 内核分页池，异常时录来源、必要时重启 explorer。和下面暂停 NVIDIA 服务的开关无关
+    $ws = Join-Path $PSScriptRoot 'Watch-ScreenOff.ps1'
+    if (Test-Path $ws) {
+        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $ws)
+        Log '屏幕关闭：息屏看守已启动（盯 explorer / 内核分页池）'
+    }
     if (-not $on) { exit }
     $done = @(); $fail = @()
     foreach ($v in $svcs) {
@@ -59,14 +65,6 @@ if ($next -eq 1) {
     }
     if ($done) { Log ('屏幕关闭：已暂停 ' + ($done -join '、')) }
     if ($fail) { Log ('屏幕关闭：没能停下 ' + ($fail -join '、')) }
-    # 内核内存来源：关屏 5 分钟后屏幕还关着，就录 2 分钟内核池（Trace-Pool.ps1），找出关屏时内核分页池在涨的源头。
-    # 每天最多录一次：真正开录时 Trace-Pool.ps1 才写标记（5 分钟内又亮屏的不算）
-    $mark = Join-Path $data 'incidents\.trace-kernel-pool'
-    $tp = Join-Path $PSScriptRoot 'Trace-Pool.ps1'
-    if ((Test-Path $tp) -and (-not (Test-Path $mark) -or (Get-Item $mark).LastWriteTime -lt (Get-Date).AddHours(-20))) {
-        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay 120 -WaitBusyMin 360 -Seconds 120 -ScreenOffOnly' -f $tp)
-        Log '屏幕关闭：开始盯 explorer / 内核分页池，一出现异常就自动记录来源'
-    }
 } elseif ($next -eq 0) {
     $done = @(); $fail = @()
     for ($i = $svcs.Count - 1; $i -ge 0; $i--) {

@@ -16,6 +16,7 @@ $allowed = @{
     'Capture-Handles.ps1'     = @('Name', 'Id', 'Reason', 'Open')
     'Trace-Handles.ps1'       = @('Name', 'Id', 'Seconds', 'Reason', 'Open', 'KeepEtl')
     'Trace-Pool.ps1'          = @('Seconds', 'Reason', 'Delay', 'ScreenOffOnly', 'Open', 'KeepEtl', 'WaitBusyMin')
+    'Watch-ScreenOff.ps1'     = @('MaxMin', 'GuardMin', 'BusyCpuSec', 'PoolMB', 'NoScreenCheck', 'DryRun', 'NoTrace')
 }
 $queue = Join-Path $PSScriptRoot 'data\queue'
 $log = Join-Path $PSScriptRoot 'data\queue.log'
