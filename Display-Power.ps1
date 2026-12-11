@@ -64,8 +64,8 @@ if ($next -eq 1) {
     $mark = Join-Path $data 'incidents\.trace-kernel-pool'
     $tp = Join-Path $PSScriptRoot 'Trace-Pool.ps1'
     if ((Test-Path $tp) -and (-not (Test-Path $mark) -or (Get-Item $mark).LastWriteTime -lt (Get-Date).AddHours(-20))) {
-        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay 300 -Seconds 120 -ScreenOffOnly -Reason "关屏 5 分钟后自动记录"' -f $tp)
-        Log '屏幕关闭：5 分钟后自动记录内核内存来源'
+        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay 120 -WaitBusyMin 360 -Seconds 120 -ScreenOffOnly' -f $tp)
+        Log '屏幕关闭：开始盯 explorer / 内核分页池，一出现异常就自动记录来源'
     }
 } elseif ($next -eq 0) {
     $done = @(); $fail = @()

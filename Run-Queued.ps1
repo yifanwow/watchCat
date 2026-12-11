@@ -15,7 +15,7 @@ $allowed = @{
     'Analyze-Leak.ps1'        = @('Name', 'Id', 'Open')
     'Capture-Handles.ps1'     = @('Name', 'Id', 'Reason', 'Open')
     'Trace-Handles.ps1'       = @('Name', 'Id', 'Seconds', 'Reason', 'Open', 'KeepEtl')
-    'Trace-Pool.ps1'          = @('Seconds', 'Reason', 'Delay', 'ScreenOffOnly', 'Open', 'KeepEtl')
+    'Trace-Pool.ps1'          = @('Seconds', 'Reason', 'Delay', 'ScreenOffOnly', 'Open', 'KeepEtl', 'WaitBusyMin')
 }
 $queue = Join-Path $PSScriptRoot 'data\queue'
 $log = Join-Path $PSScriptRoot 'data\queue.log'

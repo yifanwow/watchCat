@@ -2,10 +2,11 @@
 # （默认 Gpbm = win32k 的 GDI 位图，VdPN = 显卡内核驱动的显示拓扑对象）的分配 / 释放和分配时的调用栈，
 # 再用 EtwPool.cs 读出来：哪些还没释放、是哪个进程的线程在分配、是哪个驱动 / 模块的代码（按调用栈合并）。
 # 结果写成 data\incidents\时间-trace-kernel-pool.txt。
-# 息屏任务（Display-Power.ps1）在屏幕关闭时自动调用：等 5 分钟、屏幕还关着才录（-Delay 300 -ScreenOffOnly）。也可以手动运行：
+# 息屏任务（Display-Power.ps1）在屏幕关闭时自动调用：屏幕关着期间每分钟看一次，explorer 在后台忙或者内核分页池在涨
+# （连续 2 分钟）才开始录（-WaitBusyMin 360 -ScreenOffOnly）；一直没出现就不录、也不占当天的名额。也可以手动运行：
 #   Trace-Pool.ps1 -Seconds 120 -Open
 # 需要管理员权限。只读：只是录事件，不改动任何进程。录的 .etl 读完就删。
-param([int]$Seconds = 120, [string]$Reason = '手动记录', [int]$Delay = 0, [switch]$ScreenOffOnly, [switch]$Open, [switch]$KeepEtl)   # -KeepEtl：.etl 另存为 data\pool-debug.etl（调试用）
+param([int]$Seconds = 120, [string]$Reason = '手动记录', [int]$Delay = 0, [switch]$ScreenOffOnly, [switch]$Open, [switch]$KeepEtl, [int]$WaitBusyMin = 0)   # -KeepEtl：.etl 另存为 data\pool-debug.etl（调试用）
 $ErrorActionPreference = 'Stop'
 $tags = 'Gpbm,VdPN'
 $dir = Join-Path $PSScriptRoot 'data\incidents'
@@ -23,12 +24,34 @@ function Test-ScreenOff {
     $false
 }
 if ($Delay -gt 0) { Start-Sleep -Seconds ([math]::Min(3600, $Delay)) }
+$mark = Join-Path $dir '.trace-kernel-pool'
+function Test-Recorded { (Test-Path $mark) -and (Get-Item $mark).LastWriteTime -gt (Get-Date).AddHours(-20) }
 if ($ScreenOffOnly) {
     if (-not (Test-ScreenOff)) { Write-Host '屏幕已经点亮，这次不录'; exit 4 }
-    # 息屏任务自动调用的：每天最多录一次（这期间又关屏触发的几个只有第一个录）
-    $mark = Join-Path $dir '.trace-kernel-pool'
-    if ((Test-Path $mark) -and (Get-Item $mark).LastWriteTime -gt (Get-Date).AddHours(-20)) { Write-Host '今天已经录过'; exit 5 }
-    Set-Content $mark (Get-Date -Format s)
+    if (Test-Recorded) { Write-Host '今天已经录过'; exit 5 }
+}
+if ($WaitBusyMin -gt 0) {
+    # 同一时间只留一个在等（反复关屏会启动好几个）
+    $mtx = New-Object Threading.Mutex($false, 'Global\WatchCatPoolWait')
+    if (-not $mtx.WaitOne(0)) { Write-Host '已经有一个在等了'; exit 6 }
+    # 每分钟看一次：explorer 一分钟用了 3 秒以上 CPU（平时息屏不到 0.1 秒），或者内核分页池一分钟涨了 2 MB 以上，连续 2 次就开始录
+    function Get-ExplorerCpu { (Get-Process explorer -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum }
+    function Get-Paged { (Get-CimInstance Win32_PerfRawData_PerfOS_Memory).PoolPagedBytes / 1MB }
+    $c0 = Get-ExplorerCpu; $p0 = Get-Paged; $hits = 0; $why = $null
+    for ($i = 0; $i -lt $WaitBusyMin -and -not $why; $i++) {
+        Start-Sleep -Seconds 60
+        if (-not (Test-ScreenOff)) { Write-Host '屏幕已经点亮，这次没等到'; exit 4 }
+        $c1 = Get-ExplorerCpu; $p1 = Get-Paged
+        $dc = $c1 - $c0; $dp = $p1 - $p0; $c0 = $c1; $p0 = $p1
+        if ($dc -ge 3 -or $dp -ge 2) { $hits++ } else { $hits = 0 }
+        if ($hits -ge 2) { $why = '关屏 {0} 分钟后：explorer 一分钟用了 {1:N1} 秒 CPU，内核分页池一分钟涨了 {2:N1} MB' -f ($i + 1 + [math]::Round($Delay / 60)), $dc, $dp }
+    }
+    if (-not $why) { Write-Host '一直没出现 explorer 忙 / 分页池涨，这次不录'; exit 7 }
+    $Reason = $why
+}
+if ($ScreenOffOnly) {
+    if (Test-Recorded) { Write-Host '今天已经录过'; exit 5 }
+    Set-Content $mark (Get-Date -Format s)   # 每天最多录一次
 }
 
 $wpr = Join-Path $env:WINDIR 'System32\wpr.exe'

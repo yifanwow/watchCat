@@ -209,7 +209,7 @@ public static class EtwPool
             o.AppendFormat("  {0:N0} 次 · {1:N1} MB · {2} · 主要来自 {3}\r\n", g.Count(), g.Sum(a => (double)a.Size) / 1048576, TagName(first.Tag),
                 string.Join("、", g.GroupBy(a => a.Pid).OrderByDescending(x => x.Count()).Take(3).Select(x => pname(x.Key))));
             bool marked = false;
-            foreach (ulong x in first.Stack.Take(24))
+            foreach (ulong x in first.Stack.Take(48))
             {
                 Img im = Find(first.Pid, x);
                 bool mine = im != null && !marked && (x >= 0x8000000000000000UL ? !IsCore(im) : !IsWindowsUser(im));
