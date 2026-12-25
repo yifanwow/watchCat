@@ -133,12 +133,12 @@ namespace WatchDog
                 TagStat top = poolGrow.FirstOrDefault();
                 string with = KernelSuspects();
                 string sub = why + (with.Length > 0 ? " · 同时在漏句柄：" + with : top != null ? " · 涨最多：" + top.Name : "");
-                // 显卡内核（Gpbm / VdPN）在涨：本机已查明的规律——息屏时 explorer 在后台空转，显卡内核内存每小时涨约 200 MB，亮屏后停涨但不归还
+                // 显卡内核（Gpbm / VdPN）在涨：本机已查明：关屏后有显示器反复断开重连，每次系统都重建显示配置，显卡内核内存不归还
                 TagStat gp = poolGrow.Concat(poolBig).FirstOrDefault(t => t.Name == "Gpbm" || t.Name == "VdPN");
                 if (gp != null && (poolGrow.Count == 0 || poolGrow[0].Name == "Gpbm" || poolGrow[0].Name == "VdPN") && (poolGrow.Count > 0 || gp.MB >= 1024))
                 {
-                    title = lvl >= 2 && badge != "过高" ? "显卡内核内存在涨（息屏时 explorer 空转）" : badge == "已停涨" ? "显卡内核内存涨过，现在已停" : "显卡内核内存" + (badge == "过高" || badge == "偏高" ? "占用" + badge : "在涨");
-                    sub = string.Format("{0} {1:N1} GB · {2}。原因：息屏时资源管理器 explorer 在后台空转，显卡内核里每帧的内存没释放。解法：息屏看守会自动重启 explorer 止涨{3}；已经涨上去的只能重启电脑收回",
+                    title = lvl >= 2 && badge != "过高" ? "显卡内核内存在涨（关屏时显示器掉线）" : badge == "已停涨" ? "显卡内核内存涨过，现在已停" : "显卡内核内存" + (badge == "过高" || badge == "偏高" ? "占用" + badge : "在涨");
+                    sub = string.Format("{0} {1:N1} GB · {2}。{3}。解法：在那台显示器的菜单里关掉深度睡眠和自动切换输入源；已经涨上去的只能重启电脑收回",
                         gp.Name, gp.MB / 1024, why, GuardNote());
                 }
                 kernelIssue = NewIssue(title, sub, lvl, null, "kernel");
@@ -146,26 +146,27 @@ namespace WatchDog
                 foreach (TagStat t in poolGrow.Take(2)) if (TagDesc(t.Name) == null) FindDriver(t.Tag);
             }
         }
-        // 息屏看守（Watch-ScreenOff.ps1）最近 24 小时做了什么：从 data\display-power.log 读，1 分钟读一次
+        // 息屏看守（Watch-ScreenOff.ps1）最近 7 天记到的显示器掉线：从 data\display-power.log 读，1 分钟读一次
         DateTime guardRead = DateTime.MinValue; string guardNote = "";
         string GuardNote()
         {
             if ((DateTime.UtcNow - guardRead).TotalSeconds < 60) return guardNote;
             guardRead = DateTime.UtcNow;
+            string drop = null; const string mark = "显示器掉线：";
             try
             {
-                string f = Path.Combine(DataDir, "display-power.log");
-                int restarts = 0, traced = 0; DateTime since = DateTime.Now.AddHours(-24);
+                string f = Path.Combine(DataDir, "display-power.log"); DateTime since = DateTime.Now.AddDays(-7);
                 if (File.Exists(f))
                     foreach (string line in File.ReadAllLines(f, Encoding.UTF8))
                     {
-                        DateTime t; if (line.Length < 20 || !DateTime.TryParse(line.Substring(0, 19), out t) || t < since) continue;
-                        if (line.Contains("息屏看守") && line.Contains("，重启 explorer #")) restarts++;
-                        if (line.Contains("录 2 分钟内核内存来源")) traced++;
+                        DateTime t; int i = line.IndexOf(mark);
+                        if (i < 0 || !DateTime.TryParse(line.Substring(0, 19), out t) || t < since) continue;
+                        string d = line.Substring(i + mark.Length).Trim();
+                        if (d != "没有") drop = t.ToString("MM-dd HH:mm") + " 前那次关屏：" + d;
                     }
-                guardNote = (restarts > 0 ? string.Format("（最近 24 小时已自动重启 {0} 次）", restarts) : "") + (traced > 0 ? "；已录下来源，在「现场报告」里" : "");
             }
-            catch { guardNote = ""; }
+            catch { }
+            guardNote = drop != null ? "原因：关屏时显示器反复断开重连（" + drop + "）" : "常见原因：关屏时有显示器反复断开重连";
             return guardNote;
         }
         // 同时在漏句柄的程序（句柄占内核内存，内核内存涨往往就是它们引起的）

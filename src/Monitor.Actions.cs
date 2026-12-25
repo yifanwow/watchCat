@@ -35,6 +35,7 @@ namespace WatchDog
                 once.Tick += delegate { once.Stop(); once.Dispose(); MaybeAutoInstallTasks(); };
                 once.Start();
             }
+            StartDisplayWatch();
             BuildPet();   // 看板娘（自测时不建）
         }
 
@@ -51,7 +52,7 @@ namespace WatchDog
             timer = new Timer(); timer.Interval = 5000;
             timer.Tick += delegate { RefreshAll(); };
             Shown += delegate { ActiveControl = null; if (!selfTest) ResetView(); RefreshAll(); timer.Start(); };   // 不让列表抢焦点选中第一行
-            FormClosed += delegate { timer.Stop(); SaveLive(); DiskPerf.Close(); };
+            FormClosed += delegate { if (displayWatch != null) displayWatch.Dispose(); timer.Stop(); SaveLive(); DiskPerf.Close(); };
         }
 
         // 再次双击 WatchDog.exe 时，新开的那个会发信号过来：把窗口从托盘里叫出来

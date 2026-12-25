@@ -4,8 +4,8 @@
 # 原因：屏幕关着、电脑开着时，驱动的显示组件（nvxdapix.dll，两个服务里都有）不停开线程查显示配置：
 #   线程打开的桌面句柄（\Default）不关，显示容器关屏一晚能漏上万个句柄；
 #   还在显卡内核 / 图形子系统里留下数据（分页池 Gpbm / VdPN），关屏一晚能涨 2–3 GB，重启服务也收不回，只能重启电脑。
-# 由计划任务 'WatchCatDisplay' 在 Kernel-Power 566（显示会话切换）时运行，需要管理员。
-# 只看最新一条 566：NextSessionType=1 是屏幕关闭，=0 是屏幕点亮。每个服务只恢复自己暂停的那次（data\*-paused.flag）。
+# 由计划任务 'WatchCatDisplay' 运行，需要管理员：Kernel-Power 566（显示会话切换）触发，WatchCat 窗口收到系统的屏幕开关通知时也会启动它。
+# 屏幕开关状态见 Screen-State.ps1。每个服务只恢复自己暂停的那次（data\*-paused.flag）。
 # 设置里关掉（settings.json 的 nvPauseScreenOff=false）后：不再暂停，已经暂停的照样恢复。
 # 日志：data\display-power.log
 param([string]$Test)   # -Test off / on：不看事件，直接按关屏 / 亮屏处理（测试用）
@@ -36,10 +36,10 @@ try {
 
 if ($Test) { $next = if ($Test -eq 'off') { 1 } else { 0 } }
 else {
-    $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 566 } -MaxEvents 1 -ErrorAction SilentlyContinue
-    if (-not $e) { exit }
-    $d = @{}; foreach ($n in ([xml]$e.ToXml()).Event.EventData.Data) { $d[$n.Name] = $n.'#text' }
-    $next = [int]$d['NextSessionType']
+    . (Join-Path $PSScriptRoot 'Screen-State.ps1')
+    $so = Get-ScreenOff
+    if ($null -eq $so) { exit }
+    $next = if ($so) { 1 } else { 0 }
 }
 
 $on = $true
@@ -49,11 +49,10 @@ try {
 } catch { }
 
 if ($next -eq 1) {
-    # 息屏看守（Watch-ScreenOff.ps1）：盯 explorer / 内核分页池，异常时录来源、必要时重启 explorer。和下面暂停 NVIDIA 服务的开关无关
+    # 息屏看守（Watch-ScreenOff.ps1）：记录显示器掉线和内核分页池，不动任何程序。和下面暂停 NVIDIA 服务的开关无关
     $ws = Join-Path $PSScriptRoot 'Watch-ScreenOff.ps1'
     if (Test-Path $ws) {
         Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $ws)
-        Log '屏幕关闭：息屏看守已启动（盯 explorer / 内核分页池）'
     }
     if (-not $on) { exit }
     $done = @(); $fail = @()

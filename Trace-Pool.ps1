@@ -16,13 +16,7 @@ if (-not $isAdmin) { Write-Host '需要管理员权限'; exit 1 }
 if ([IntPtr]::Size -ne 8) { Write-Host '需要 64 位 PowerShell'; exit 1 }
 $Seconds = [math]::Max(15, [math]::Min(600, $Seconds))
 
-# 屏幕现在是不是关着：看最新一条 Kernel-Power 566（NextSessionType=1 关屏，0 亮屏）
-function Test-ScreenOff {
-    $e = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 566 } -MaxEvents 1 -ErrorAction SilentlyContinue
-    if (-not $e) { return $false }
-    foreach ($n in ([xml]$e.ToXml()).Event.EventData.Data) { if ($n.Name -eq 'NextSessionType') { return [int]$n.'#text' -eq 1 } }
-    $false
-}
+. (Join-Path $PSScriptRoot 'Screen-State.ps1')
 if ($Delay -gt 0) { Start-Sleep -Seconds ([math]::Min(3600, $Delay)) }
 $mark = Join-Path $dir '.trace-kernel-pool'
 function Test-Recorded { (Test-Path $mark) -and (Get-Item $mark).LastWriteTime -gt (Get-Date).AddHours(-20) }

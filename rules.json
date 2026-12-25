@@ -30,6 +30,7 @@
     "idleMin": 10,
     "verify": { "running": ["nvcontainer", "NVDisplay.Container"], "withinSec": 60 },
     "skipIfGame": true,
+    "notGames": ["BongoCat", "wallpaper32", "wallpaper64", "CursorFX"],
     "auto": true
   },
   {
