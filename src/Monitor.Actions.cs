@@ -140,6 +140,8 @@ namespace WatchDog
             SetCard(cardKernel, string.Format("{0:N1} GB", (kPaged + kNonpaged) / 1024), kBadge, lvl,
                 string.Format("分页 {0:N1} · 非分页 {1:N1} GB", kPaged / 1024, kNonpaged / 1024), -1);
             SetCardExtra(cardKernel, string.Format("句柄 {0:N1} 万", kHandles / 10000));
+            string leakNow = leakMB > 0 ? LeakText() : "";
+            if (leakNow != leakShown) { leakShown = leakNow; cardKernel.Invalidate(); }
 
             // 本窗口自己的占用
             using (Process me = Process.GetCurrentProcess())

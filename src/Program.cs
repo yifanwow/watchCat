@@ -6,7 +6,7 @@
 // 实时数据存在固定大小的环形缓存里（每条最多 1 小时 / 720 个点，最多 150 条），不会越用越大。
 //
 // 自测：WatchDog.exe --selftest --loops N [--report 文件] [--snapshot x.png] [--select 程序名]
-//        [--chart mem|cpu|disk|kernel|dog|proc] [--metric mem|cpu|io|hnd|gui|pct|pool|total] [--range 30m|1h|3h|12h|24h]
+//        [--chart mem|cpu|disk|kernel|dog|proc] [--metric mem|cpu|io|hnd|gui|pct|pool|detail|total] [--range 30m|1h|3h|12h|24h]
 //        [--sim 分钟] [--rising 程序名（内存、句柄、GDI 一起涨）] [--kleak（模拟内核非分页池上涨）] [--data 目录]
 //   在屏幕外显示窗口，连续刷新并完整重绘 N 次，记录自身内存 / GDI / 句柄，看有没有泄漏
 using System;
@@ -252,7 +252,7 @@ namespace WatchDog
         public int IconCount { get { return icons.Count; } }
         public int SeriesCount { get { return series.Count; } }
         public void SaveLiveNow() { SaveLive(); }
-        public void SetMetric(string m) { if (m == "pct") memPct = true; else if (m == "pool" || m == "total") kernelMetric = m; else procMetric = m; }
+        public void SetMetric(string m) { if (m == "pct") memPct = true; else if (m == "pool" || m == "total" || m == "detail") kernelMetric = m; else procMetric = m; FitChart(); }
         public void ForceClose() { reallyExit = true; Close(); }
 
         // 仅自测：预先填入最近 N 分钟的模拟实时数据
@@ -285,6 +285,9 @@ namespace WatchDog
             o.AppendFormat("WATCHDOG: {0} [{1}] {2}\r\n", dog.Value, dog.Badge, dog.Sub);
             o.AppendFormat("内核: 分页 {0:N0} MB · 非分页 {1:N0} MB · 句柄 {2:N0} [{3}] {4}\r\n", kPaged, kNonpaged, kHandles, kBadge, kWhy);
             o.AppendFormat("内存池最大: {0}\r\n", string.Join("，", poolBig.Select(t => TagLabel(t) + " " + (int)t.MB + " MB")));
+            o.AppendFormat("{0} {1}\r\n", LeakText(), leakTop);
+            foreach (PoolRow r in detP.Take(10)) o.AppendFormat("  分页 {0} {1:N0} MB 变化 {2:N0} 漏 {3:N0} 类 {4} {5}\r\n", r.Name, r.MB, r.Grow, r.Leak, r.Kind, TagShort(r.Tag, r.Name));
+            foreach (PoolRow r in detN.Take(10)) o.AppendFormat("  非分页 {0} {1:N0} MB 变化 {2:N0} 漏 {3:N0} 类 {4} {5}\r\n", r.Name, r.MB, r.Grow, r.Leak, r.Kind, TagShort(r.Tag, r.Name));
             o.AppendFormat("GDI 最多: {0}\r\n", string.Join("，", rows.Values.Where(r => !r.Name.StartsWith("svc:")).OrderByDescending(r => r.GuiMax).Take(3).Select(r => r.Name + " " + r.Gdi + "/" + r.User)));
             o.AppendFormat("句柄最多: {0}\r\n", string.Join("，", rows.Values.Where(r => !r.Name.StartsWith("svc:")).OrderByDescending(r => r.Handles).Take(3).Select(r => r.Name + " " + r.Handles)));
             o.AppendFormat("内存 TOP: {0}\r\n", string.Join("，", ((CardData)cardMem.Tag).Top.Select(t => t.Key + " " + (int)t.Value)));

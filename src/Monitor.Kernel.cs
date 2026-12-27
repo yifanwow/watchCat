@@ -48,6 +48,7 @@ namespace WatchDog
                 Record("sys:kp", kPaged, nowU); Record("sys:kn", kNonpaged, nowU); Record("sys:hnd", kHandles, nowU);
             }
             if ((nowU - lastPool).TotalMinutes >= 10) { lastPool = nowU; TakePoolSnap(nowU); }
+            RefreshPoolDetail(nowU);
         }
 
         void TakePoolSnap(DateTime nowU)
@@ -61,6 +62,7 @@ namespace WatchDog
             if (poolBase == null) poolBase = s;
             poolSnaps.Add(s);
             while (poolSnaps.Count > 7) poolSnaps.RemoveAt(0);
+            UpdatePoolDetail(d, nowU);
             // 占用最多的 3 个标签
             poolBig = d.OrderByDescending(kv => kv.Value[0]).Take(3)
                 .Select(kv => new TagStat { Tag = kv.Key, Name = Native.TagText(kv.Key), MB = kv.Value[0] / 1048576.0, NpMB = kv.Value[1] / 1048576.0 }).ToList();
@@ -138,7 +140,7 @@ namespace WatchDog
                 if (gp != null && (poolGrow.Count == 0 || poolGrow[0].Name == "Gpbm" || poolGrow[0].Name == "VdPN") && (poolGrow.Count > 0 || gp.MB >= 1024))
                 {
                     title = lvl >= 2 && badge != "过高" ? "显卡内核内存在涨（关屏时显示器掉线）" : badge == "已停涨" ? "显卡内核内存涨过，现在已停" : "显卡内核内存" + (badge == "过高" || badge == "偏高" ? "占用" + badge : "在涨");
-                    sub = string.Format("{0} {1:N1} GB · {2}。{3}。解法：在那台显示器的菜单里关掉深度睡眠和自动切换输入源；已经涨上去的只能重启电脑收回",
+                    sub = (leakMB > 0 ? LeakText() + " · " : "") + string.Format("{0} {1:N1} GB · {2}。{3}。解法：在那台显示器的菜单里关掉深度睡眠和自动切换输入源；已经涨上去的只能重启电脑收回",
                         gp.Name, gp.MB / 1024, why, GuardNote());
                 }
                 kernelIssue = NewIssue(title, sub, lvl, null, "kernel");
@@ -296,9 +298,10 @@ namespace WatchDog
         // ---------- 标签说明 ----------
         // 常见的 Windows 自带标签（按前缀）。不认识的标签去已加载的驱动文件里搜
         static readonly string[][] KnownTags = {
-            new[] { "Gpbm", "显卡内核 dxgkrnl 的图形内存" }, new[] { "VdPN", "显卡内核的显示拓扑对象" },
+            new[] { "Gpbm", "Windows 图形的位图，显示器掉线会漏" }, new[] { "VdPN", "显示器配置，显示器掉线会漏" },
             new[] { "MmSt", "文件映射，正常" }, new[] { "Mm", "内存管理" },
-            new[] { "Ntf", "NTFS 文件系统" }, new[] { "NtF", "NTFS 文件系统" }, new[] { "FM", "文件过滤驱动，杀毒 / 同步盘" },
+            new[] { "Ntf", "NTFS 文件系统" }, new[] { "NtF", "NTFS 文件系统" }, new[] { "FM", "文件过滤，杀毒 / 同步盘" },
+            new[] { "Ntx", "NTFS 文件系统" }, new[] { "FI", "文件预读信息" }, new[] { "MPsc", "Windows 安全中心（杀毒）" }, new[] { "Gfda", "Windows 图形（字体等）" },
             new[] { "File", "文件对象" }, new[] { "Cont", "连续内存，显卡等驱动" }, new[] { "Etw", "事件跟踪" },
             new[] { "NV", "NVIDIA 显卡驱动" }, new[] { "Amd", "AMD 驱动" }, new[] { "AMD", "AMD 驱动" }, new[] { "Dx", "DirectX 图形内核" },
             new[] { "Vi", "显卡 / 显示相关" }, new[] { "CM", "注册表" }, new[] { "Afd", "网络连接" }, new[] { "Tcp", "TCP/IP 网络" },
