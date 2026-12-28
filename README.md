@@ -4,6 +4,19 @@
 
 <p align="center">Windows 内存泄漏体检与修复 · 赛博朋克风 · 带小助手 Fegmi</p>
 
+<p align="center"><b>简体中文</b> · <a href="README.en.md">English</a></p>
+
+<p align="center">
+  <a href="https://github.com/yifanwow/watchCat/releases/latest"><img src="https://img.shields.io/github/v/release/yifanwow/watchCat?style=for-the-badge&label=%E4%B8%8B%E8%BD%BD&color=ff2a4d&labelColor=1a0a0e" alt="下载最新版"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/yifanwow/watchCat/releases/download/v1.1.4/WatchCat-Setup-v1.1.4.exe"><b>下载安装版 v1.1.4（推荐）</b></a> ·
+  <a href="https://github.com/yifanwow/watchCat/releases/download/v1.1.4/WatchCat-v1.1.4.zip">免安装版 ZIP</a> ·
+  <a href="https://github.com/yifanwow/watchCat/releases">所有版本</a><br>
+  <sub>Windows 10 / 11 · 33 MB · 不用另外安装任何东西</sub>
+</p>
+
 ![WatchCat 主界面](docs/main-capricorn.png)
 
 ## 它能做什么
