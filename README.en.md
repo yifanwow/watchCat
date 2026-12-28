@@ -58,5 +58,5 @@ Fegmi keeps watch at the right of the main window. She waves hello, looks worrie
 ---
 
 Requires Windows 10 / 11. All records stay on your PC and are never uploaded.
-For ratings, how fixes work and the rule format, see [docs/GUIDE.md](docs/GUIDE.md) (in Chinese).
+For ratings, how fixes work and the rule format, see [docs/GUIDE.md](docs/GUIDE.md) (in Chinese). Changes in each version are in the [changelog](CHANGELOG.md) (in Chinese).
 Website: [watchcat.yifanovo.com](https://watchcat.yifanovo.com)

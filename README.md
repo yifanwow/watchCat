@@ -58,5 +58,5 @@
 ---
 
 需要 Windows 10 / 11。所有记录都只保存在本机，不上传。
-详细说明（评级规则、修复原理、规则格式）见 [docs/GUIDE.md](docs/GUIDE.md)。
+详细说明（评级规则、修复原理、规则格式）见 [docs/GUIDE.md](docs/GUIDE.md)，每次改了什么见 [更新日志](CHANGELOG.md)。
 官网：[watchcat.yifanovo.com](https://watchcat.yifanovo.com)
