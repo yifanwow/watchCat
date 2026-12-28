@@ -8,12 +8,13 @@ param([switch]$DryRun, [switch]$CollectOnly)
 $sw = [Diagnostics.Stopwatch]::StartNew()
 # WatchCat 设置里关掉"后台看门猫"（data\settings.json 的 watchdogOn=false）：计划任务还在，但只记录走势、不处理任何程序。
 # 开关只改这个值，不用删 / 装计划任务，所以不需要管理员确认，也不会弹窗口
+$HistoryDays = 30   # 走势记录保留多少天：设置窗口"日志与存储"里改（logKeepDays），最少 7 天
 try {
     $st = Get-Content (Join-Path $PSScriptRoot 'data\settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($st.PSObject.Properties['watchdogOn'] -and -not $st.watchdogOn) { $CollectOnly = [switch]$true }
+    if ($st.PSObject.Properties['logKeepDays'] -and [int]$st.logKeepDays -ge 7) { $HistoryDays = [int]$st.logKeepDays }
 } catch { }
 $noAct = $DryRun -or $CollectOnly
-$HistoryDays = 7
 
 $log = Join-Path $PSScriptRoot 'MemWatchdog.log'
 function Log($msg) {
@@ -379,4 +380,5 @@ $self = Get-Process -Id $PID
     RunMs         = $sw.ElapsedMilliseconds
 } | Export-Csv -Path (Join-Path $dataDir "sysv4-$day.csv") -Append -NoTypeInformation -Encoding UTF8
 
-Get-ChildItem $dataDir -Filter '*.csv' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$HistoryDays) } | Remove-Item -Force -ErrorAction SilentlyContinue
+# 只删按天分开的走势记录；handle-state.csv、pool-base.csv（开机基准）一直要用，不删
+Get-ChildItem $dataDir -Filter '*.csv' | Where-Object { $_.Name -match '^(proc|sys)\w*-\d{8}\.csv$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-$HistoryDays) } | Remove-Item -Force -ErrorAction SilentlyContinue

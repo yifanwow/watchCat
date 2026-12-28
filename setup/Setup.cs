@@ -267,7 +267,14 @@ namespace WatchCatSetup
             catch { }
             if (wipe)
             {
-                try { if (Directory.Exists(Path.Combine(dir, "data"))) Directory.Delete(Path.Combine(dir, "data"), true); } catch { }
+                // data 可能是指到别处的链接（设置里换过存放位置）：直接删只会删掉链接，所以先删里面的东西
+                string data = Path.Combine(dir, "data");
+                if (Directory.Exists(data))
+                {
+                    foreach (string f in Directory.GetFiles(data)) { try { File.Delete(f); } catch { } }
+                    foreach (string d in Directory.GetDirectories(data)) { try { Directory.Delete(d, true); } catch { } }
+                    try { Directory.Delete(data); } catch { }
+                }
                 foreach (string f in App.UserFiles) { try { File.Delete(Path.Combine(dir, f)); } catch { } }
                 foreach (string f in Directory.GetFiles(dir, "*.log")) { try { File.Delete(f); } catch { } }
             }

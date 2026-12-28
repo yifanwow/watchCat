@@ -1,8 +1,8 @@
-// 本机日志 / 记录的清理：默认保留最近 30 天，每天在后台查一次（自测模式不动真实文件）。
-//   - 每行以日期开头的日志（MemWatchdog.log、data\queue.log、data\display-power.log）：只删 30 天前的行，其余原样保留
-//   - data\reports\（问题报告）、data\incidents\（句柄现场 / 内存分析，另外最多 40 份）：删 30 天前的文件
-//   - 只有时间没有日期的日志（Fix-NvTopps.log、data\pet.log）：30 天没写过就整个删掉
-// 走势记录 CSV 由后台看门猫（MemWatchdog.ps1）按 7 天清理，这里不动。
+// 本机日志 / 记录的清理：每天在后台查一次（自测模式不动真实文件）。保留天数和空间上限在设置里改（见 Monitor.Storage.cs），默认 30 天、100 MB。
+//   - 每行以日期开头的日志（MemWatchdog.log、data\queue.log、data\display-power.log）：只删过期的行，其余原样保留
+//   - 按天分开的走势记录 CSV、data\reports\（问题报告）、data\incidents\（句柄现场 / 内存分析，另外最多 40 份）：删过期的；总量超过上限时从最旧的开始删
+//   - 只有时间没有日期的日志（Fix-NvTopps.log、data\pet.log）：这么多天没写过就整个删掉
+// 窗口没开着时，过期的走势记录由后台看门猫（MemWatchdog.ps1）按同样的天数清理。
 // 正被别的程序写着的文件跳过，第二天再试；不会因为清理丢掉正在写入的行。
 using System;
 using System.Collections.Generic;
@@ -14,7 +14,6 @@ namespace WatchDog
 {
     partial class Monitor
     {
-        const int LogKeepDays = 30;
         bool cleaning;
 
         void MaybeCleanup()
@@ -24,27 +23,23 @@ namespace WatchDog
             if ((DateTime.Now - last).TotalHours < 24) return;
             cleaning = true;
             WriteSetting("cleanupAt", DateTime.Now.ToString("s"));
-            string tool = RulesDir, data = DataDir;
+            string tool = RulesDir, data = DataDir; int days = LogKeepDays(), maxMB = LogMaxMB();
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try { Cleanup(tool, data, DateTime.Now.AddDays(-LogKeepDays)); }
+                try { Cleanup(tool, data, days, maxMB); }
                 catch { }
                 finally { cleaning = false; }
             });
         }
 
-        static void Cleanup(string tool, string data, DateTime cutoff)
+        internal static void Cleanup(string tool, string data, int days, int maxMB)
         {
+            DateTime cutoff = DateTime.Now.AddDays(-days);
             foreach (string f in new[] { Path.Combine(tool, "MemWatchdog.log"), Path.Combine(data, "queue.log"), Path.Combine(data, "display-power.log") })
                 TrimDatedLog(f, cutoff);
             foreach (string f in new[] { Path.Combine(tool, "Fix-NvTopps.log"), Path.Combine(data, "pet.log") })
                 try { if (File.Exists(f) && File.GetLastWriteTime(f) < cutoff) File.Delete(f); } catch { }
-            foreach (string d in new[] { Path.Combine(data, "reports"), Path.Combine(data, "incidents") })
-            {
-                if (!Directory.Exists(d)) continue;
-                foreach (string f in Directory.GetFiles(d))
-                    try { if (File.GetLastWriteTime(f) < cutoff) File.Delete(f); } catch { }
-            }
+            foreach (StoreFile f in StorePlan(StoreFiles(tool, data), days, maxMB)) try { File.Delete(f.Path); } catch { }
         }
 
         // 删掉日期早于 cutoff 的行（行首 yyyy-MM-dd）。没有日期的行（多行内容的续行）跟着上一行走。

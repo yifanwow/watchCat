@@ -190,7 +190,7 @@ namespace WatchDog
             if (tick % 12 == 3) CaptureSomeLaunches();   // 每分钟顺手记 2 个程序的启动方式（重启时按原来的参数打开）
 
             UpdateDiskInfo();
-            header.Invalidate(); status.Invalidate(); profile.Invalidate(); chart.Invalidate(); detail.Invalidate();
+            header.Invalidate(); status.Invalidate(); profile.Invalidate(); chart.Invalidate(); detail.Invalidate(); if (poolOn) poolBox.Invalidate();
         }
 
         List<ProcRow> SortRows(List<ProcRow> list)

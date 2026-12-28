@@ -33,7 +33,8 @@ namespace WatchDog
             {
                 string file = snapFile; snapFile = null;
                 f.StartPosition = FormStartPosition.Manual; f.Location = new Point(-6000, -6000);
-                f.Shown += delegate { Program.Snapshot(f, file, null); f.Close(); };
+                string click = snapClick; snapClick = null;
+                f.Shown += delegate { if (click != null) ClickBody(f, click); Program.Snapshot(f, file, null); f.Close(); };
             }
             BufferedPanel p = new BufferedPanel(); p.Dock = DockStyle.Fill; p.BackColor = cBg;
             p.Paint += (s, e) => Frame(e.Graphics, p.LW, p.LH, tag, title, false);
@@ -43,7 +44,12 @@ namespace WatchDog
         }
 
         // ---------- 自测：打开某个子窗口并截图 ----------
-        string snapFile, snapPick;
+        string snapFile, snapPick, snapClick;
+        static void ClickBody(Form f, string xy)   // 自测：在子窗口里这个位置（逻辑像素）点一下
+        {
+            string[] a = xy.Split(','); IntPtr at = (IntPtr)((Dpi.D(int.Parse(a[1])) << 16) | Dpi.D(int.Parse(a[0]))), h = f.Controls.OfType<BufferedPanel>().First().Handle;
+            Native.SendMessage(h, 0x200, IntPtr.Zero, at); Native.SendMessage(h, 0x201, (IntPtr)1, at); Native.SendMessage(h, 0x202, IntPtr.Zero, at);
+        }
         public void SnapWindow(string kind, string file, string pick)
         {
             snapFile = file; snapPick = pick;
@@ -53,9 +59,11 @@ namespace WatchDog
                 case "fixes": ShowFixesWindow(); break;
                 case "fixlog": ShowFixLogWindow(); break;
                 case "ignored": ShowIgnoredWindow(); break;
-                case "settings": ShowSettingsWindow(); break;
+                case "settings": snapClick = pick; ShowSettingsWindow(); break;   // --pick x,y：先点一下再截图
                 case "wizard": ShowRuleWizard(pick ?? "lghub_agent"); break;
-                case "trimlog": File.WriteAllText(file, "dropped " + TrimDatedLog(pick, DateTime.Now.AddDays(-LogKeepDays))); break;   // 自测：按 30 天裁剪 pick 这个日志，删了几行写进 file
+                case "trimlog": File.WriteAllText(file, "dropped " + TrimDatedLog(pick, DateTime.Now.AddDays(-LogKeepDays()))); break;   // 自测：按 30 天裁剪 pick 这个日志，删了几行写进 file
+                case "movedata": { string[] mv = pick.Split('|'); File.WriteAllText(file, (MoveData(mv[0], mv[1]) ?? "ok") + "\r\n" + RealDir(mv[0])); break; }   // 自测：把 mv[0] 搬到 mv[1]
+                case "cleandata": { string[] cl = pick.Split('|'); Cleanup(cl[0], cl[1], int.Parse(cl[2]), int.Parse(cl[3])); File.WriteAllText(file, "ok"); break; }   // 自测：工具文件夹|数据文件夹|天数|MB
                 case "reportfile": File.WriteAllText(file, WriteReport(pick ?? "lghub_agent")); break;   // 自测：生成问题报告，把报告路径写进 file
                 case "ask": Ask("将结束 lghub_agent（1 个进程）并重新打开：\nC:\\Program Files\\LGHUB\\lghub_agent.exe\n\n这个程序里没保存的内容可能会丢失。确定吗？"); break;
                 case "eco":   // 自测：对 pick 开节能 → 读优先级 → 关节能 → 再读，结果写进 file

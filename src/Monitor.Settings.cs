@@ -1,4 +1,4 @@
-// 设置窗口：开机自动启动、后台看门猫（计划任务）、被 Windows 关掉后自动重新打开、自动更新规则、界面主题、文件夹
+// 设置窗口：开机自动启动、后台看门猫（计划任务）、被 Windows 关掉后自动重新打开、自动更新规则、日志与存储（Monitor.Storage.cs）、界面主题、文件夹
 // 开机自动启动写在 HKCU\...\Run（只影响当前用户，不需要管理员），启动参数 --tray：开机后直接缩在托盘里
 using System;
 using System.Collections.Generic;
@@ -94,13 +94,16 @@ namespace WatchDog
             return (displayTaskInstalled ? "屏幕关着时 NVIDIA 的后台会漏句柄和内核内存，关屏暂停 NVIDIA App 后台和显示容器、亮屏恢复（画面不受影响）" : "需要重新安装后台任务（管理员确认一次）") + last;
         }
 
-        // 设置窗口：分四组（启动与后台 / 规则 / 外观 / 看板娘 Fegmi），每组一行说明，每一项右边是开关或选择
-        class SetRow { public string Kind, Title; public Func<string> Sub; public Func<bool> Get; public Action Toggle; public int Y; }
+        // 设置窗口：分五组，左边一列（启动与后台 / 规则 / 外观）、右边一列（日志与存储 / 看板娘 Fegmi），每组一行说明，每一项右边是开关或选择
+        // Kind = "opts"：一排选项，Cur 是现在选中的第几个（-1 = 都是按钮，没有选中），Pick 点了第几个
+        class SetRow { public string Kind, Title; public Func<string> Sub; public Func<bool> Get; public Action Toggle; public Func<string[]> Opts; public Func<int> Cur; public Action<int> Pick; public bool IsPath; public int X, Y; }
         void ShowSettingsWindow()
         {
-            const int w = 760, rx = 22, secGap = 10;
-            int rowH = 60, secH = 44;
-            int rw = w - 2 * rx;
+            const int w = 1260, rx = 22, secGap = 10, colGap = 24, optW = 52;
+            int rowH = 72, secH = 44;
+            const int rw = (w - 2 * rx - colGap) / 2;   // 一列的宽度
+            Form win = null; string storeText = StorageText(), realDir = RealDir(DataDir);
+            Action storeRead = () => { storeText = StorageText(); realDir = RealDir(DataDir); };
             List<KeyValuePair<string[], List<SetRow>>> groups = new List<KeyValuePair<string[], List<SetRow>>>();
             Action<string> say = null;   // 操作结果不再在窗口左下角显示提示；只有失败才弹框
             groups.Add(new KeyValuePair<string[], List<SetRow>>(new[] { "启动与后台", "关掉窗口、重启电脑以后，WatchCat 也能继续帮你看着" }, new List<SetRow> {
@@ -131,22 +134,39 @@ namespace WatchDog
                     Toggle = () => { bool on = !petOn; if (pet != null) SetPetOn(on); else { petOn = on; WriteSetting("pet", on); } say(on ? "Fegmi 来了～" : "Fegmi 去休息了（数据照常记录）"); } },
                 new SetRow { Kind = "size", Title = "Fegmi 的大小", Sub = () => "现在 " + petScale.ToString("0.0") + " 倍（1.0 = 主窗口高度的 60%）" },
             }));
-            // 屏幕矮（1080p 屏 125% 缩放）放不下时行距收紧一点
-            int nRows = groups.Sum(gr => gr.Value.Count);
-            if (52 + groups.Count * (secH + secGap) + nRows * rowH + 64 > ScreenLH()) { rowH = 54; secH = 38; }
-            int yy = 52;
+            groups.Add(new KeyValuePair<string[], List<SetRow>>(new[] { "日志与存储", "只存在这台电脑上，不会上传" }, new List<SetRow> {
+                new SetRow { Kind = "opts", Title = "保留时间", Sub = () => "走势记录、日志和报告，过期就删，每天清理",
+                    Opts = () => KeepDayOpts.Select(d => d + " 天").ToArray(), Cur = () => Array.IndexOf(KeepDayOpts, LogKeepDays()), Pick = k => { SetStorage(KeepDayOpts[k], LogMaxMB()); storeRead(); } },
+                new SetRow { Kind = "opts", Title = "空间上限", Sub = () => storeText,
+                    Opts = () => MaxMBOpts.Select(m => m + " MB").ToArray(), Cur = () => Array.IndexOf(MaxMBOpts, LogMaxMB()), Pick = k => { SetStorage(LogKeepDays(), MaxMBOpts[k]); storeRead(); } },
+                new SetRow { Kind = "opts", Title = "存放位置", Sub = () => demoMode ? @"D:\WatchCat\data" : realDir, IsPath = true,
+                    Opts = () => IsLink(DataDir) ? new[] { "打开", "更改", "还原" } : new[] { "打开", "更改" }, Cur = () => -1,
+                    Pick = k => { if (k == 0) StartShell("explorer.exe", "\"" + realDir + "\""); else if (k == 1) ChangeDataDir(win); else MoveDataTo(DataDir); storeRead(); } },
+            }));
+            // 两列：左边 启动与后台 / 规则 / 外观，右边 日志与存储 / Fegmi。屏幕矮（1080p 屏 125% 缩放）放不下时行距收紧一点
+            bool[] rightCol = { false, false, false, true, true };
+            if (52 + 3 * (secH + secGap) + 6 * rowH + 64 > ScreenLH()) { rowH = 64; secH = 38; }
+            int[] colY = { 52, 52 };
+            groups = new[] { groups[0], groups[1], groups[2], groups[4], groups[3] }.ToList();
             List<int> secY = new List<int>();
-            foreach (var gr in groups) { secY.Add(yy); yy += secH; foreach (SetRow r in gr.Value) { r.Y = yy; yy += rowH; } yy += secGap; }
-            int h = yy + 64;
+            for (int gi = 0; gi < groups.Count; gi++)
+            {
+                int c = rightCol[gi] ? 1 : 0; secY.Add(colY[c]); colY[c] += secH;
+                foreach (SetRow r in groups[gi].Value) { r.X = rx + c * (rw + colGap); r.Y = colY[c]; colY[c] += rowH; }
+                colY[c] += secGap;
+            }
+            int h = Math.Max(colY[0], colY[1]) + 64;
             BufferedPanel body;
             using (Form f = NewWindow("SETTINGS", "设置", w, h, out body))
             {
+                win = f;
                 say = m => { if (m.StartsWith("没能")) Say(m); body.Invalidate(); };
                 List<SetRow> all = groups.SelectMany(gr => gr.Value).ToList();
-                Func<SetRow, Rectangle> swRect = r => new Rectangle(w - rx - 16 - 52, r.Y + (rowH - 26) / 2, 52, 26);
-                Func<int, SetRow, Rectangle> themeRect = (k, r) => new Rectangle(w - rx - 16 - (Themes.Length - k) * 84 + 6, r.Y + (rowH - 26) / 2, 78, 26);
+                Func<SetRow, Rectangle> swRect = r => new Rectangle(r.X + rw - 16 - 52, r.Y + (rowH - 26) / 2, 52, 26);
+                Func<int, SetRow, Rectangle> themeRect = (k, r) => new Rectangle(r.X + rw - 16 - (Themes.Length - k) * 84 + 6, r.Y + (rowH - 26) / 2, 78, 26);
                 const int nStep = 11, stepW = 18, stepGap = 3;
-                Func<int, SetRow, Rectangle> stepRect = (k, r) => new Rectangle(w - rx - 16 - (nStep * (stepW + stepGap) - stepGap) + k * (stepW + stepGap), r.Y + (rowH - 26) / 2, stepW, 26);
+                Func<int, SetRow, Rectangle> stepRect = (k, r) => new Rectangle(r.X + rw - 16 - (nStep * (stepW + stepGap) - stepGap) + k * (stepW + stepGap), r.Y + (rowH - 26) / 2, stepW, 26);
+                Func<int, SetRow, Rectangle> optRect = (k, r) => new Rectangle(r.X + rw - 16 - (r.Opts().Length - k) * (optW + 4) + 4, r.Y + (rowH - 26) / 2, optW, 26);
                 SetRow hoverRow = null; int hoverK = -1;
 
                 body.Paint += (sd, e) =>
@@ -154,20 +174,20 @@ namespace WatchDog
                     Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
                     for (int gi = 0; gi < groups.Count; gi++)
                     {
-                        int sy = secY[gi];
+                        int sy = secY[gi], sx = groups[gi].Value[0].X;
                         string head = "// " + groups[gi].Key[0];
-                        Txt(g, head, fCNb, cAccent, rx, sy + 12, 200, 22);
-                        Txt(g, groups[gi].Key[1], fCN, cGray, rx + TxtW(g, head, fCNb) + 14, sy + 12, rw - 240, 22, tfL | TextFormatFlags.EndEllipsis);
-                        g.FillRectangle(bDimLine, rx, sy + secH - 6, rw, 1);
+                        Txt(g, head, fCNb, cAccent, sx, sy + 12, 200, 22);
+                        Txt(g, groups[gi].Key[1], fCN, cGray, sx + TxtW(g, head, fCNb) + 14, sy + 12, rw - TxtW(g, head, fCNb) - 14, 22, tfL | TextFormatFlags.EndEllipsis);
+                        g.FillRectangle(bDimLine, sx, sy + secH - 6, rw, 1);
                     }
                     foreach (SetRow r in all)
                     {
                         bool on = r.Get != null && r.Get();
-                        g.FillRectangle(bDeep, rx, r.Y + 2, rw, rowH - 6);
-                        g.FillRectangle(r.Kind != "toggle" || on ? bLv[0] : bDim, rx, r.Y + 2, 3, rowH - 6);
-                        int textW = rw - 40 - (r.Kind == "theme" ? Themes.Length * 84 : r.Kind == "size" ? nStep * (stepW + stepGap) + 60 : 110);
-                        Txt(g, r.Title, fCNbig, cText, rx + 16, r.Y + 8, textW, 22);
-                        Txt(g, r.Sub(), fCN, cGray, rx + 16, r.Y + 31, textW, 20, tfL | TextFormatFlags.EndEllipsis);
+                        g.FillRectangle(bDeep, r.X, r.Y + 2, rw, rowH - 6);
+                        g.FillRectangle(r.Kind != "toggle" || on ? bLv[0] : bDim, r.X, r.Y + 2, 3, rowH - 6);
+                        int textW = rw - 40 - (r.Kind == "theme" ? Themes.Length * 84 : r.Kind == "size" ? nStep * (stepW + stepGap) + 60 : r.Kind == "opts" ? r.Opts().Length * (optW + 4) : 100);
+                        Txt(g, r.Title, fCNbig, cText, r.X + 16, r.Y + 7, textW, 20);
+                        Txt(g, r.IsPath ? r.Sub() : FitLines(g, r.Sub(), fCN, textW, 2), fCN, cGray, r.X + 16, r.Y + 29, textW, r.IsPath ? 20 : rowH - 31, r.IsPath ? (tfL & ~TextFormatFlags.EndEllipsis) | TextFormatFlags.PathEllipsis : tfW);
                         if (r.Kind == "toggle")
                         {
                             Rectangle sr = swRect(r); bool hot = hoverRow == r;
@@ -194,6 +214,16 @@ namespace WatchDog
                                 Txt(g, tp.Name, fCNb, cur ? tp.Bg : tp.Accent, r2.X + 14, r2.Y, r2.Width - 16, r2.Height, tfC);
                             }
                         }
+                        else if (r.Kind == "opts")
+                        {
+                            string[] ops = r.Opts(); int cur = r.Cur();
+                            for (int k = 0; k < ops.Length; k++)
+                            {
+                                Rectangle o = optRect(k, r); bool hot = hoverRow == r && hoverK == k;
+                                if (k == cur) g.FillRectangle(bAcc, o); else { if (hot) g.FillRectangle(bSel, o); g.DrawRectangle(hot ? pAcc : pAccDim, o.X, o.Y, o.Width - 1, o.Height - 1); }
+                                Txt(g, ops[k], k == cur ? fCNb : fCN, k == cur ? cBg : cAccent, o.X, o.Y, o.Width, o.Height, tfC);
+                            }
+                        }
                         else if (r.Kind == "size")
                         {
                             int curK = (int)Math.Round((petScale - 0.7) * 10);
@@ -217,6 +247,7 @@ namespace WatchDog
                     {
                         if (r.Kind == "toggle" && Rectangle.Inflate(swRect(r), 40, 8).Contains(e.Location)) hr = r;
                         if (r.Kind == "theme") for (int k = 0; k < Themes.Length; k++) if (themeRect(k, r).Contains(e.Location) && Themes[k] != Theme) { hr = r; hk = k; }
+                        if (r.Kind == "opts") { int nk = r.Opts().Length, cur = r.Cur(); for (int k = 0; k < nk; k++) if (k != cur && optRect(k, r).Contains(e.Location)) { hr = r; hk = k; } }
                         if (r.Kind == "size") for (int k = 0; k < nStep; k++) if (Rectangle.Inflate(stepRect(k, r), 1, 6).Contains(e.Location)) { hr = r; hk = k; }
                     }
                     if (hr != hoverRow || hk != hoverK) { hoverRow = hr; hoverK = hk; body.Cursor = hr != null ? Cursors.Hand : Cursors.Default; body.Invalidate(); }
@@ -226,6 +257,7 @@ namespace WatchDog
                     SetRow r = hoverRow; if (r == null) return;
                     if (r.Kind == "toggle") r.Toggle();
                     else if (r.Kind == "theme" && hoverK >= 0) { SwitchTheme(Themes[hoverK].Id); say("已换成「" + Theme.Name + "」主题"); hoverRow = null; body.Cursor = Cursors.Default; }
+                    else if (r.Kind == "opts" && hoverK >= 0) { int pk = hoverK; hoverRow = null; hoverK = -1; body.Cursor = Cursors.Default; r.Pick(pk); }
                     else if (r.Kind == "size" && hoverK >= 0)
                     {
                         if (pet != null) SetPetScale(0.7 + hoverK * 0.1); else { petScale = Math.Round(0.7 + hoverK * 0.1, 1); WriteSetting("petScale", petScale); }
@@ -242,12 +274,7 @@ namespace WatchDog
                 f.FormClosed += delegate { t.Stop(); t.Dispose(); };
 
                 NewBtn(body, "打开工具文件夹", rx, h - 52, 140, delegate { StartShell("explorer.exe", "\"" + ToolDir + "\""); }, false);
-                NewBtn(body, "打开数据文件夹", rx + 150, h - 52, 140, delegate
-                {
-                    if (!System.IO.Directory.Exists(DataDir)) System.IO.Directory.CreateDirectory(DataDir);
-                    StartShell("explorer.exe", "\"" + DataDir + "\"");
-                }, false);
-                NewBtn(body, "立即更新规则", rx + 300, h - 52, 130, delegate { MaybeUpdateRules(true); body.Invalidate(); }, false);
+                NewBtn(body, "立即更新规则", rx + 150, h - 52, 130, delegate { MaybeUpdateRules(true); body.Invalidate(); }, false);
                 NewBtn(body, "关闭", w - rx - 100, h - 52, 100, delegate { f.Close(); }, false);
                 f.ShowDialog(this);
             }

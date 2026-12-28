@@ -1,4 +1,4 @@
-// 内核内存明细（"内核"走势图右上角的"明细"）：分页池、非分页池各列出占用最多的标签，并估算有多少是疑似泄漏。
+// 内核内存明细（"内核"走势图右上角"句柄"右边的"明细"，点开后是走势图下面单独的一块）：分页池、非分页池各列出占用最多的标签，并估算有多少是疑似泄漏。
 // 疑似泄漏怎么算（只能估，Windows 不会告诉你哪块内存是漏掉的）：
 //   1. 已知会漏的标签（Gpbm、VdPN）：减去健康时该有的量。开机 2 小时内记过基准就用基准，没有就用经验值（LeakNormal）。
 //   2. 其他标签：比开机后的基准多了 50 MB 以上、并且超过基准的一半，最近 1 小时里一直没降回来。
@@ -7,10 +7,12 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Windows.Forms;
 
 namespace WatchDog
 {
@@ -29,7 +31,57 @@ namespace WatchDog
         List<PoolRow> detP = new List<PoolRow>(), detN = new List<PoolRow>();
         double leakMB; string leakTop = "", leakShown = "";   // leakShown：内核卡片上现在写的那句
         DateTime lastDetail = DateTime.MinValue;
-        bool KernelDetailOn { get { return chartMode == "kernel" && kernelMetric == "detail"; } }
+        BufferedPanel poolBox; Panel poolGap; bool poolOpen;
+        bool KernelDetailOn { get { return poolOpen && chartMode == "kernel"; } }
+
+        // 走势图下面的明细区：只在看内核、并且点开了"明细"时出现
+        void BuildPoolBox(Panel main)
+        {
+            poolBox = new BufferedPanel(); poolBox.Dock = DockStyle.Top; poolBox.Height = Dpi.D(200); poolBox.Visible = false; poolBox.Paint += PaintPoolBox;
+            poolBox.MouseMove += (s, e) => { Cursor c = PoolCloseRect().Contains(e.Location) ? Cursors.Hand : Cursors.Default; if (poolBox.Cursor != c) poolBox.Cursor = c; };
+            poolBox.MouseClick += (s, e) => { if (PoolCloseRect().Contains(e.Location)) SetPoolOpen(false); };
+            poolGap = Spacer(8); poolGap.Visible = false;
+            main.Controls.Add(poolBox); main.Controls.Add(poolGap);
+        }
+        Rectangle PoolCloseRect() { return new Rectangle(poolBox.LW - 24 - 58, 7, 58, 20); }
+        void SetPoolOpen(bool on)
+        {
+            poolOpen = on;
+            if (KernelDetailOn) { lastDetail = DateTime.MinValue; RefreshPoolDetail(DateTime.UtcNow); }
+            FitPoolBox(); chart.Invalidate();
+        }
+        // 高度跟着窗口走：5 到 10 行，给下面的程序列表留够地方
+        void FitPoolBox()
+        {
+            if (poolBox == null) return;
+            bool on = KernelDetailOn;
+            if (on)
+            {
+                int free = Dpi.L(ClientSize.Height) - 50 - 28 - 136 - 34 - Dpi.L(chart.Height) - 230;
+                int h = Dpi.D(34 + 18 + 26 + 17 * Math.Max(5, Math.Min(10, (free - 78) / 17)));
+                if (poolBox.Height != h) poolBox.Height = h;
+            }
+            if (poolOn == on) return;
+            poolOn = on;
+            Control p = poolBox.Parent; p.SuspendLayout();
+            poolGap.Visible = on; poolBox.Visible = on;
+            p.ResumeLayout();
+        }
+        bool poolOn;   // 现在显示着没有（Visible 在主窗口藏着时总是 false，不能拿来判断）
+        void PaintPoolBox(object s, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; int w = poolBox.LW, h = poolBox.LH;
+            g.FillRectangle(bBg, 0, 0, w, h);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            PointF[] poly = CutPoly(0.5f, 0.5f, w - 1.5f, h - 2, 16);
+            g.FillPolygon(bPanel, poly); Scanlines(g, w, h); g.DrawPolygon(pAcc, poly);
+            g.FillRectangle(bAcc, 0, 0, 46, 4);
+            Txt(g, "// DETAIL", fTagB, cAccent, 12, 8, 80, 20);
+            Txt(g, "内核内存明细（谁占得多、有多少疑似漏掉）", fCNb, cText, 94, 8, w - 200, 20);
+            Rectangle c = PoolCloseRect();
+            g.DrawRectangle(pAccDim, c); Txt(g, "收起", fCN, cAccent, c.X, c.Y, c.Width, c.Height, tfC);
+            PaintKernelDetail(g, w, h);
+        }
 
         static DateTime BootUtc() { return DateTime.UtcNow - TimeSpan.FromMilliseconds(Native.GetTickCount64()); }
         string BootBaseFile { get { return Path.Combine(DataDir, "pool-base.csv"); } }

@@ -158,7 +158,7 @@ namespace WatchDog
         bool memPct;                                         // 整机内存走势上是否显示黄色百分比线                           // 选中程序时走势图看哪一项
         static readonly string[][] ProcMetrics = { new[] { "mem", "内存" }, new[] { "cpu", "CPU" }, new[] { "io", "读写" }, new[] { "hnd", "句柄" }, new[] { "gui", "GDI" } };
         string kernelMetric = "pool";                        // 内核走势图看内存池还是句柄总数
-        static readonly string[][] KernelMetrics = { new[] { "pool", "内存池" }, new[] { "detail", "明细" }, new[] { "total", "句柄" } };
+        static readonly string[][] KernelMetrics = { new[] { "pool", "内存池" }, new[] { "total", "句柄" }, new[] { "detail", "明细" } };
 
         // 走势图可选的时间范围（小时）。默认近 30 分钟
         static readonly string[] RangeKeys = { "30m", "1h", "3h", "12h", "24h", "7d" };
@@ -251,6 +251,7 @@ namespace WatchDog
             main.Controls.Add(lv);
             main.Controls.Add(watchBox);
             main.Controls.Add(Spacer(8));
+            BuildPoolBox(main);
             main.Controls.Add(chart);
             main.Controls.Add(Spacer(10));
             main.Controls.Add(cards);
@@ -737,13 +738,14 @@ namespace WatchDog
             g.DrawLines(pPulseGlow, arr); g.DrawLines(pPulse, arr);
             g.FillRectangle(bLv[0], arr[arr.Length - 1].X - 2, arr[arr.Length - 1].Y - 2, 4, 4);
         }
-        // 走势图高度跟着窗口高度走；看内核明细时加高一点，多放几行
+        // 走势图高度跟着窗口高度走
         void FitChart()
         {
             if (chart == null) return;
             int hh = Math.Max(140, Math.Min(210, 210 - (1030 - Dpi.L(ClientSize.Height)) * 2 / 5));
-            int ch = Dpi.D(KernelDetailOn ? hh + 40 : hh);
+            int ch = Dpi.D(hh);
             if (chart.Height != ch) chart.Height = ch;
+            FitPoolBox();
         }
         // 内核走势图下面的说明：有问题时给处理办法，平时列出占用最多 / 涨得最多的标签
         // 句柄 / 图形资源问题去掉程序名后的简短说明（列表和右侧栏里程序名已经显示了）
@@ -751,7 +753,7 @@ namespace WatchDog
         string KernelNote()
         {
             TagStat grow = poolGrow.FirstOrDefault();
-            string lk = leakMB > 0 ? LeakText() + "（点\"明细\"看） · " : "";
+            string lk = leakMB > 0 ? LeakText() + (poolOpen ? " · " : "（点\"明细\"看） · ") : "";
             string g = grow != null ? string.Format("窗口打开后涨最多：{0} +{1:N0} MB", TagLabel(grow), grow.GrowMB) : "";
             if (kernelIssue != null)
                 return lk + "处理：更新或回退最近装 / 更新过的驱动（显卡、网卡、杀毒、灯效、外设），重启电脑可以立即收回" + (g.Length > 0 ? " · " + g : "");
@@ -1287,7 +1289,7 @@ namespace WatchDog
                             d.Lines.Add(lng ? Join(HistLine(k, x => x.T, x => x.Handles / 10000, 0, "句柄"), liveH) : liveH);
                             break;
                         }
-                        d.Title = kernelMetric == "detail" ? "内核内存明细（谁占得多、有多少疑似漏掉）" : "内核内存池（驱动用的内存）"; d.Unit = "MB"; d.Note = KernelNote();
+                        d.Title = "内核内存池（驱动用的内存）"; d.Unit = "MB"; d.Note = KernelNote();
                         d.Lines.Add(lng ? Join(HistLine(k, x => x.T, x => x.PoolP, 0, "分页池"), RingLine("sys:kp", 0, "分页池")) : RingLine("sys:kp", 0, "分页池"));
                         d.Lines.Add(lng ? Join(HistLine(k, x => x.T, x => x.PoolN, 1, "非分页池"), RingLine("sys:kn", 1, "非分页池")) : RingLine("sys:kn", 1, "非分页池"));
                         break;
@@ -1343,7 +1345,7 @@ namespace WatchDog
             // 右上角范围切换：近 30 分钟 / 1 / 3 / 12 / 24 小时
             int rw = 58, gap = 4;
             int x = w - 24 - RangeKeys.Length * (rw + gap) + gap;
-            if (!KernelDetailOn) Txt(g, "近", fCN, cGray, x - 26, 7, 22, 20, tfR);
+            Txt(g, "近", fCN, cGray, x - 26, 7, 22, 20, tfR);
             int titleEnd = x - 34;
             // 选中程序时：内存 / CPU / 读写 切换；整机内存时：显示 / 隐藏百分比线
             List<object[]> mrects = new List<object[]>();
@@ -1359,11 +1361,13 @@ namespace WatchDog
             if (tabs != null)
             {
                 string cur = chartMode == "kernel" ? kernelMetric : procMetric;
-                int mw = chartMode == "kernel" ? 60 : 48, mx = x - 40 - tabs.Length * (mw + 4);
+                int mw = chartMode == "kernel" ? 60 : 48, split = chartMode == "kernel" ? 17 : 0, mx = x - 40 - tabs.Length * (mw + 4) - split;
                 titleEnd = mx - 10;
                 foreach (string[] m in tabs)
                 {
-                    if (cur == m[0]) { g.FillRectangle(bAcc, mx, 7, mw, 20); Txt(g, m[1], fCNb, cBg, mx, 7, mw, 20, tfC); }
+                    bool det = m[0] == "detail";
+                    if (det) { g.FillRectangle(bDimLine, mx + split / 2 - 2, 9, 1, 16); mx += split; }   // "明细"不是另一种走势，是下面单独一块的开关，和前两个隔开
+                    if (det ? poolOpen : cur == m[0]) { g.FillRectangle(bAcc, mx, 7, mw, 20); Txt(g, m[1], fCNb, cBg, mx, 7, mw, 20, tfC); }
                     else { g.DrawRectangle(pAccDim, mx, 7, mw, 20); Txt(g, m[1], fCN, cAccent, mx, 7, mw, 20, tfC); }
                     mrects.Add(new object[] { mx, mx + mw, m[0] }); mx += mw + 4;
                 }
@@ -1371,14 +1375,13 @@ namespace WatchDog
             metricRects = mrects;
             Txt(g, data.Title, fCNb, cText, 84, 8, titleEnd - 84, 20);
             List<object[]> rects = new List<object[]>();
-            foreach (string key in KernelDetailOn ? new string[0] : RangeKeys)   // 明细没有时间范围
+            foreach (string key in RangeKeys)
             {
                 if (range == key) { g.FillRectangle(bLv[0], x, 7, rw, 20); Txt(g, RangeLabel[key], fCNb, cBg, x, 7, rw, 20, tfC); }
                 else { g.DrawRectangle(pAcc, x, 7, rw, 20); Txt(g, RangeLabel[key], fCN, cAccent, x, 7, rw, 20, tfC); }
                 rects.Add(new object[] { x, x + rw, key }); x += rw + gap;
             }
             rangeRects = rects;
-            if (KernelDetailOn) { PaintKernelDetail(g, w, h); return; }
             long end = DateTime.UtcNow.Ticks, spanT = TimeSpan.FromHours(RangeHours[range]).Ticks, begin = end - spanT;
             // 只留在这段时间里至少有 2 个点的线
             List<Line> lines = data.Lines.Where(l => l.T.Count(t => t >= begin) >= 2).ToList();
@@ -1462,9 +1465,8 @@ namespace WatchDog
             foreach (object[] r in metricRects)
                 if (e.X >= (int)r[0] && e.X < (int)r[1])
                 {
-                    if ((string)r[2] == "pct") memPct = !memPct; else if (chartMode == "kernel") kernelMetric = (string)r[2]; else procMetric = (string)r[2];
-                    if (KernelDetailOn) { lastDetail = DateTime.MinValue; RefreshPoolDetail(DateTime.UtcNow); }
-                    FitChart(); chart.Invalidate(); return;
+                    if ((string)r[2] == "pct") memPct = !memPct; else if ((string)r[2] == "detail") { SetPoolOpen(!poolOpen); return; } else if (chartMode == "kernel") kernelMetric = (string)r[2]; else procMetric = (string)r[2];
+                    chart.Invalidate(); return;
                 }
             foreach (object[] r in rangeRects)
                 if (e.X >= (int)r[0] && e.X < (int)r[1]) { chartRange = (string)r[2]; chart.Invalidate(); break; }
