@@ -2,8 +2,8 @@
 #   release\WatchCat-Setup-v<version>.exe  installer (the package below embedded; installs per user, no admin, uninstalls from Windows Settings)
 #   release\WatchCat-v<version>.zip        the same files as a plain zip, for people who'd rather unzip it themselves
 # Contains the exe and the scripts it needs, nothing personal (no data\, logs, your rules, notes, avatar or profile).
-#   .\Build-Release.ps1 -Version 1.1.4
-param([string]$Version = '1.1.4')
+#   .\Build-Release.ps1 -Version 1.1.5
+param([string]$Version = '1.1.5')
 $ErrorActionPreference = 'Stop'
 $dir = $PSScriptRoot
 
@@ -18,8 +18,8 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
 
 # Only these files go into the package (an allow-list, so personal files can never slip in)
-$files = 'WatchDog.exe', 'MemWatchdog.ps1', 'Install-Watchdog.ps1', 'Fix-NvTopps.ps1', 'Restart-ServiceHard.ps1', 'Capture-Handles.ps1', 'HandleProbe.cs', 'Analyze-Leak.ps1', 'LeakProbe.cs', 'Restart-Aura.ps1', 'Restart-GHub.ps1', 'Restart-SteamWeb.ps1', 'Restart-Group.ps1', 'Screen-State.ps1', 'Watch-ScreenOff.ps1', 'Run-Queued.ps1', 'Display-Power.ps1',
-         'rules.json', 'rules.local.example.json', 'README.md'
+$files = 'WatchDog.exe', 'MemWatchdog.ps1', 'Install-Watchdog.ps1', 'Fix-NvTopps.ps1', 'Restart-ServiceHard.ps1', 'Capture-Handles.ps1', 'HandleProbe.cs', 'Analyze-Leak.ps1', 'LeakProbe.cs', 'Restart-Aura.ps1', 'Restart-GHub.ps1', 'Restart-SteamWeb.ps1', 'Restart-Group.ps1', 'Screen-State.ps1', 'Watch-ScreenOff.ps1', 'Run-Queued.ps1', 'Display-Power.ps1', 'Trace-Handles.ps1', 'EtwHandles.cs', 'WatchCatHandles.wprp', 'Trace-Pool.ps1', 'EtwPool.cs', 'WatchCatPool.wprp',
+         'rules.json', 'rules.local.example.json', 'README.md', 'CHANGELOG.md'
 foreach ($f in $files) { Copy-Item (Join-Path $dir $f) $stage }
 # extras: only the files tracked in git (local experiments in extras\ never go in)
 New-Item -ItemType Directory -Path (Join-Path $stage 'extras') | Out-Null
