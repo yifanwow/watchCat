@@ -11,8 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yifanwow/watchCat/releases/download/v1.1.4/WatchCat-Setup-v1.1.4.exe"><b>下载安装版 v1.1.4（推荐）</b></a> ·
-  <a href="https://github.com/yifanwow/watchCat/releases/download/v1.1.4/WatchCat-v1.1.4.zip">免安装版 ZIP</a> ·
+  <a href="https://github.com/yifanwow/watchCat/releases/latest"><b>下载最新版：安装版（推荐）、免安装版 ZIP、可选模块</b></a> ·
   <a href="https://github.com/yifanwow/watchCat/releases">所有版本</a><br>
   <sub>Windows 10 / 11 · 33 MB · 不用另外安装任何东西</sub>
 </p>
@@ -26,6 +25,7 @@
 - **自动修复**：后台每 10 分钟巡检一次，超过上限、你又没在用电脑时，只重启出问题的那一部分，并核对重启后是否恢复。
 - **公共规则库**：常见的漏内存程序（NVIDIA、罗技 G HUB、华硕 Aura、海盗船 iCUE、Steam……）已有专项修复规则，每天自动更新。
 - **降低性能消耗**：右键任意程序，把它设成低优先级（Windows 11 的效率模式），玩游戏时让出 CPU，程序照常运行。
+- **看是谁在写硬盘**（可选模块[磁盘专家](#可选模块磁盘专家)）：每块硬盘写了多少、是哪个程序写的、硬盘健不健康。
 - **问题报告**：不知道怎么处理的程序，一键生成报告发给开发者。
 - **轻量**：自身约 60 MB 内存，平时几乎不占 CPU。
 
@@ -34,6 +34,16 @@
 已知会漏内存的程序，每个都有一张卡片：现在多大、离上限还有多远、为什么会涨、最近一次处理的结果，可以立即修复或改设置。
 
 ![专项修复](docs/fixes.png)
+
+## 可选模块：磁盘专家
+
+固态硬盘有写入寿命。磁盘专家记录每块硬盘的写入量，看得到过去 24 小时、3 天、7 天、30 天的波动，以及突然变多的原因。
+
+- 每个程序两个数字：程序自己报的写入量，和**真正写进硬盘的量**，两者可能差很多。
+- 硬盘自己报的寿命、备用块、介质错误和累计写入；变差时提醒，写入异常时也提醒。
+- 只记录、只提醒，不结束任何程序。约 70 KB，默认不带，在"设置 → 可选功能"里解锁。
+
+![磁盘专家](docs/disk-expert.png)
 
 ## 小助手 Fegmi
 

@@ -26,7 +26,7 @@ namespace WatchDog
         static bool DiskWatching() { try { using (System.Threading.Mutex.OpenExisting("Local\\WatchCat.DiskExpert")) return true; } catch { return false; } }
         void SetDisk(bool on)
         {
-            if (on && !File.Exists(DiskExe)) { Say("还没有安装磁盘专家模块。\n\n它是可选的，不包含在 WatchCat 里：下载后解压到 WatchCat 的文件夹，再回来点一次“解锁”。\n\n" + Path.GetDirectoryName(DiskExe)); return; }
+            if (on && !File.Exists(DiskExe)) { if (Ask("还没有安装磁盘专家模块。\n\n它是可选的，不包含在 WatchCat 里。在下载页找到 WatchCat-DiskExpert 开头的 zip，解压到 WatchCat 的文件夹，再回来点一次“解锁”。\n\nWatchCat 的文件夹：" + ToolDir + "\n\n现在打开下载页吗？")) StartShell("https://github.com/yifanwow/watchCat/releases/latest", ""); return; }
             if (on) WriteSetting("diskAlertSeen", DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
             WriteSetting("diskExpert", on); RunDisk(on ? "--watch" : "--stop"); SyncDiskTile();
         }
