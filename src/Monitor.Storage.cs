@@ -42,6 +42,13 @@ namespace WatchDog
                 Match m = Regex.Match(Path.GetFileName(f), @"^(?:proc|sys)\w*-(\d{8})\.csv$"); DateTime d;
                 if (m.Success && DateTime.TryParseExact(m.Groups[1].Value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) add(f, d < DateTime.Today, d);
             }
+            // 磁盘专家：按天分开的明细到期就删；每小时汇总、健康、提醒、文字日志很小，长期保留（看月度趋势用）
+            string dd = Path.Combine(data, "disk");
+            if (Directory.Exists(dd)) foreach (string f in Directory.GetFiles(dd))
+            {
+                Match m = Regex.Match(Path.GetFileName(f), @"^(?:minute|program|burst)-(\d{8})\.csv$"); DateTime d;
+                if (m.Success && DateTime.TryParseExact(m.Groups[1].Value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) add(f, d < DateTime.Today, d); else add(f, false, null);
+            }
             foreach (string sub in new[] { "reports", "incidents" })
             {
                 string dir = Path.Combine(data, sub); if (!Directory.Exists(dir)) continue;

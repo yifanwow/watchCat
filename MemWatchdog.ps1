@@ -380,5 +380,12 @@ $self = Get-Process -Id $PID
     RunMs         = $sw.ElapsedMilliseconds
 } | Export-Csv -Path (Join-Path $dataDir "sysv4-$day.csv") -Append -NoTypeInformation -Encoding UTF8
 
+# 可选模块"磁盘专家"开着时：顺路存一份每个程序真正写进硬盘的累计字节数（只有管理员能读到），它自己算差值。只读，几毫秒
+if ($st -and $st.PSObject.Properties['diskExpert'] -and $st.diskExpert) {
+    try {
+        $dx = Join-Path $PSScriptRoot 'addons\DiskExpert\DiskExpert.exe'
+        if (Test-Path $dx) { [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes($dx)); [DiskExpert.Truth]::Save((Join-Path $dataDir 'disk\truth.csv')) }
+    } catch { Log ("DISK EXPERT: " + $_.Exception.Message) }
+}
 # 只删按天分开的走势记录；handle-state.csv、pool-base.csv（开机基准）一直要用，不删
 Get-ChildItem $dataDir -Filter '*.csv' | Where-Object { $_.Name -match '^(proc|sys)\w*-\d{8}\.csv$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-$HistoryDays) } | Remove-Item -Force -ErrorAction SilentlyContinue

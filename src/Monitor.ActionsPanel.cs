@@ -116,8 +116,14 @@ namespace WatchDog
             ActTile[] small = { tRules, tLog, tReports, tIgnored, tFolder };
             int cw = (w - 12) / 3, hw = (w - 6) / 2;
             for (int i = 0; i < 3; i++) small[i].R = new Rectangle(x + i * (cw + 6), y, i == 2 ? w - 2 * (cw + 6) : cw, 32);
-            tIgnored.R = new Rectangle(x, y + 38 + gp / 2, hw, 32);
-            tFolder.R = new Rectangle(x + hw + 6, y + 38 + gp / 2, w - hw - 6, 32);
+            int y2 = y + 38 + gp / 2;
+            if (tDisk != null)   // 解锁了磁盘专家：第二排也是 3 个
+            {
+                tIgnored.R = new Rectangle(x, y2, cw, 32); tDisk.R = new Rectangle(x + cw + 6, y2, cw, 32); tFolder.R = new Rectangle(x + 2 * (cw + 6), y2, w - 2 * (cw + 6), 32);
+                return;
+            }
+            tIgnored.R = new Rectangle(x, y2, hw, 32);
+            tFolder.R = new Rectangle(x + hw + 6, y2, w - hw - 6, 32);
         }
 
         // 小字说明（问题数、上次检查时间、最近一次修复……）：内容变了才重画

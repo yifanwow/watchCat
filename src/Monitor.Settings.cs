@@ -143,11 +143,15 @@ namespace WatchDog
                     Opts = () => IsLink(DataDir) ? new[] { "打开", "更改", "还原" } : new[] { "打开", "更改" }, Cur = () => -1,
                     Pick = k => { if (k == 0) StartShell("explorer.exe", "\"" + realDir + "\""); else if (k == 1) ChangeDataDir(win); else MoveDataTo(DataDir); storeRead(); } },
             }));
-            // 两列：左边 启动与后台 / 规则 / 外观，右边 日志与存储 / Fegmi。屏幕矮（1080p 屏 125% 缩放）放不下时行距收紧一点
-            bool[] rightCol = { false, false, false, true, true };
+            groups.Add(new KeyValuePair<string[], List<SetRow>>(new[] { "可选功能", "默认不带，需要时再解锁；不用时不占内存" }, new List<SetRow> {
+                new SetRow { Kind = "opts", Title = "磁盘专家", Sub = DiskText, Opts = () => DiskOn() ? new[] { "面板", "日志", "关闭" } : new[] { "解锁" }, Cur = () => -1,
+                    Pick = k => { if (!DiskOn()) SetDisk(true); else if (k == 0) OpenDiskPanel(); else if (k == 1) OpenDiskLog(); else SetDisk(false); } },
+            }));
+            // 两列：左边 启动与后台 / 规则 / 外观，右边 日志与存储 / Fegmi / 可选功能。屏幕矮（1080p 屏 125% 缩放）放不下时行距收紧一点
+            bool[] rightCol = { false, false, false, true, true, true };
             if (52 + 3 * (secH + secGap) + 6 * rowH + 64 > ScreenLH()) { rowH = 64; secH = 38; }
             int[] colY = { 52, 52 };
-            groups = new[] { groups[0], groups[1], groups[2], groups[4], groups[3] }.ToList();
+            groups = new[] { groups[0], groups[1], groups[2], groups[4], groups[3], groups[5] }.ToList();
             List<int> secY = new List<int>();
             for (int gi = 0; gi < groups.Count; gi++)
             {
@@ -267,7 +271,7 @@ namespace WatchDog
                 };
                 // 后台看门猫装好 / 取消后状态会变：每秒看一下
                 Timer t = new Timer(); t.Interval = 1000;
-                Func<string> sig = () => string.Join("|", all.Where(x => x.Get != null).Select(x => x.Get() ? "1" : "0")) + RulesUpdateText();
+                Func<string> sig = () => string.Join("|", all.Where(x => x.Get != null).Select(x => x.Get() ? "1" : "0")) + RulesUpdateText() + DiskText();
                 string last = sig();
                 t.Tick += delegate { string now = sig(); if (now != last) { last = now; body.Invalidate(); } };
                 t.Start();

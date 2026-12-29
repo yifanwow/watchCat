@@ -60,6 +60,18 @@ Compress-Archive -Path $stage -DestinationPath $zip
 Write-Host "Package: $zip ($([math]::Round((Get-Item $zip).Length / 1KB)) KB)"
 Get-ChildItem $stage -Recurse -File | ForEach-Object { Write-Host ('  ' + $_.FullName.Substring($stage.Length + 1)) }
 
+# ---- Optional module "磁盘专家": its own small download, never inside the main package. Unzip into the WatchCat folder ----
+& (Join-Path $dir 'addons\DiskExpert\Build.ps1')
+$modStage = Join-Path $out 'module'
+if (Test-Path $modStage) { Remove-Item $modStage -Recurse -Force }
+New-Item -ItemType Directory -Path (Join-Path $modStage 'addons\DiskExpert') -Force | Out-Null
+Copy-Item (Join-Path $dir 'addons\DiskExpert\DiskExpert.exe') (Join-Path $modStage 'addons\DiskExpert')
+$modZip = Join-Path $out "WatchCat-DiskExpert-v$Version.zip"
+if (Test-Path $modZip) { Remove-Item $modZip -Force }
+Compress-Archive -Path (Join-Path $modStage 'addons') -DestinationPath $modZip
+Remove-Item $modStage -Recurse -Force
+Write-Host "Module: $modZip ($([math]::Round((Get-Item $modZip).Length / 1KB)) KB)"
+
 # ---- Installer: setup\Setup.cs with the staged files embedded as payload.zip ----
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $payload = Join-Path $out 'payload.zip'

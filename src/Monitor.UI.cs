@@ -1640,6 +1640,7 @@ namespace WatchDog
             tray = new NotifyIcon(); tray.Icon = formIcon ?? SystemIcons.Application; tray.Text = "WatchCat"; tray.Visible = true;
             trayMenu = new ContextMenuStrip(); trayMenu.Renderer = menu.Renderer; trayMenu.Font = fCN;
             ToolStripMenuItem open = MenuItem(trayMenu, "打开 WatchCat", delegate { ShowFromTray(); }); open.Font = fCNb;
+            BuildDiskTray();
             MenuItem(trayMenu, "退出", delegate { reallyExit = true; Close(); });
             tray.ContextMenuStrip = trayMenu;
             tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowFromTray(); };
