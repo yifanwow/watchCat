@@ -14,8 +14,8 @@ using Microsoft.Win32.SafeHandles;
 [assembly: System.Reflection.AssemblyProduct("WatchCat")]
 [assembly: System.Reflection.AssemblyDescription("WatchCat 硬盘写入和健康监测")]
 [assembly: System.Reflection.AssemblyCompany("yifanovo")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 namespace DiskExpert
 {
