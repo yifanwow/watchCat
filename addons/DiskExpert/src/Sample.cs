@@ -79,14 +79,18 @@ namespace DiskExpert
         {
             string[] ds = disk.Keys.ToArray(), ps = real.Keys.ToArray(); double total = disk.Values.Sum(), rest = Math.Max(0, total - real.Values.Sum());
             double[,] m = new double[ps.Length + 1, ds.Length]; double[] row = ps.Select(p => real[p]).Concat(new[] { rest }).ToArray();
+            // Windows 在数据进缓存时就给程序记账，还没落盘就删掉、合并掉的也算，加起来会超过硬盘总量：以硬盘为准，按比例缩小
+            double said = real.Values.Sum(); if (said > total) for (int i = 0; i < ps.Length; i++) row[i] *= total / said;
             for (int i = 0; i <= ps.Length; i++)
             {
                 Dictionary<string, double> s = null; if (i < ps.Length) seen.TryGetValue(ps[i], out s); double sum = s == null ? 0 : s.Values.Sum(), e = 0.01 + sum * 0.02;   // 留一点余地：取样时没看到不等于完全没写
                 for (int j = 0; j < ds.Length; j++) { double v = 0; if (s != null) s.TryGetValue(ds[j], out v); m[i, j] = row[i] * (v + e * disk[ds[j]] / Math.Max(total, 1e-9)) / (sum + e); }
             }
-            for (int k = 0; k < 20; k++)
+            double off = double.MaxValue;
+            for (int k = 0; k < 500 && off > total * 0.0005; k++)   // 直到每块硬盘的合计也对上（差不到 0.05%）；取样比例和这段时间的实际情况差得远时要多调几轮
             {
-                for (int j = 0; j < ds.Length; j++) { double c = 0; for (int i = 0; i < row.Length; i++) c += m[i, j]; if (c > 0) for (int i = 0; i < row.Length; i++) m[i, j] *= disk[ds[j]] / c; }
+                off = 0;
+                for (int j = 0; j < ds.Length; j++) { double c = 0; for (int i = 0; i < row.Length; i++) c += m[i, j]; off += Math.Abs(c - disk[ds[j]]); if (c > 0) for (int i = 0; i < row.Length; i++) m[i, j] *= disk[ds[j]] / c; }
                 for (int i = 0; i < row.Length; i++) { double c = 0; for (int j = 0; j < ds.Length; j++) c += m[i, j]; if (c > 0) for (int j = 0; j < ds.Length; j++) m[i, j] *= row[i] / c; }
             }
             Dictionary<string, Dictionary<string, double>> o = new Dictionary<string, Dictionary<string, double>>(StringComparer.OrdinalIgnoreCase);

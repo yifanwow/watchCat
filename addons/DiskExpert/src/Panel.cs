@@ -101,21 +101,21 @@ namespace DiskExpert
             DateTime a, b; Span(out a, out b); Dictionary<string, ProgRow> by = new Dictionary<string, ProgRow>(StringComparer.OrdinalIgnoreCase); realAll = hereAll = 0; hasReal = hasHere = false; bursts = new List<BurstRow>();
             foreach (Bucket k in bars) { k.Burst = 0; k.Why = null; }
             DateTime a10 = pick >= 0 && BucketMin[range] < 30 ? a.AddMinutes(1) : a, b10 = pick >= 0 && BucketMin[range] < 30 ? b.AddMinutes(10) : b;   // 程序数据每 10 分钟记一次，记在这段结束的时候
-            Dictionary<DateTime, Dictionary<string, double>> old = new Dictionary<DateTime, Dictionary<string, double>>(); Dictionary<DateTime, double> oldAll = new Dictionary<DateTime, double>();   // 还没分盘的旧记录
+            Dictionary<DateTime, Dictionary<string, double>> win = new Dictionary<DateTime, Dictionary<string, double>>(); Dictionary<DateTime, double> winAll = new Dictionary<DateTime, double>(); HashSet<DateTime> done = new HashSet<DateTime>();   // 每次巡检一份；done = 已经分好盘的
             for (DateTime d = start.Date; d <= DateTime.Today; d = d.AddDays(1))
             {
                 foreach (string[] c in Store.Read(st.Program(d)))
                 {
                     DateTime t; if (c.Length < 4 || !Store.Time(c[0], out t) || t < a10 || t >= b10) continue;
                     double here; bool cut = Split.Get(c.Length >= 5 ? c[4] : "", disk, out here);
-                    if (!cut && c[3].Length > 0)
+                    if (c[3].Length > 0)
                     {
-                        if (c[1] == "*") oldAll[t] = Store.D(c[3]);
-                        else { Dictionary<string, double> o; if (!old.TryGetValue(t, out o)) old[t] = o = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase); double v; o.TryGetValue(c[1], out v); o[c[1]] = v + Store.D(c[3]); }
+                        if (c[1] == "*") { winAll[t] = Store.D(c[3]); if (cut) done.Add(t); }
+                        else { Dictionary<string, double> o; if (!win.TryGetValue(t, out o)) win[t] = o = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase); double v; o.TryGetValue(c[1], out v); o[c[1]] = v + Store.D(c[3]); }
                     }
                     if (c[1] == "*") { if (cut) { hereAll += here; if (!hasHere) hereFrom = t.AddMinutes(-10); hasHere = true; } realAll += Store.D(c[3]); if (!hasReal) realFrom = t.AddMinutes(-10); hasReal = true; continue; }
                     ProgRow p; if (!by.TryGetValue(c[1], out p)) by[c[1]] = p = new ProgRow { Name = c[1] };
-                    p.Said += Store.D(c[2]); p.Real += Store.D(c[3]); p.Here += here;
+                    p.Said += Store.D(c[2]); p.Here += here;
                 }
                 foreach (string[] c in Store.Read(st.Burst(d)))
                 {
@@ -129,7 +129,13 @@ namespace DiskExpert
                     else bursts.Add(new BurstRow { T = t, End = t, MB = mb, Why = c[3], Progs = c[4], Dirs = c[5] });
                 }
             }
-            if (oldAll.Count > 0) SplitOld(old, oldAll, by);
+            foreach (KeyValuePair<DateTime, Dictionary<string, double>> x in win)   // 程序合计超过硬盘总量时，以硬盘为准按比例缩小（见 Split.Do）
+            {
+                double sum = x.Value.Values.Sum(), all, f = winAll.TryGetValue(x.Key, out all) && sum > all ? all / sum : 1;
+                foreach (KeyValuePair<string, double> v in x.Value) by[v.Key].Real += v.Value * f;
+            }
+            foreach (DateTime t in done) winAll.Remove(t);
+            if (winAll.Count > 0) SplitOld(win, winAll, by);
             // 选中的硬盘有分盘数据：只列往这块盘写过的，按写进这块盘的量排；自己报了很多、其实没写盘的留在最后。没有分盘数据：按所有硬盘合计排
             Func<ProgRow, double> key = p => hasHere ? p.Here : p.Real;
             double rest = hasHere ? hereAll - by.Values.Sum(p => p.Here) : realAll - by.Values.Sum(p => p.Real); if (hasReal && rest > (hasHere ? hereAll : realAll) * 0.02 && rest >= 0.1) by["\n"] = new ProgRow { Name = "没归到程序（已退出的程序、系统元数据等）", Said = -1, Real = hasHere ? -1 : rest, Here = rest };
