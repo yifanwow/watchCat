@@ -5,6 +5,7 @@
 rules.local.json
 # Built by Build-Exe.ps1
 WatchDog.exe
+WatchDog.exe.old
 WatchDog.ico
 addons/DiskExpert/DiskExpert.exe*
 # Self-test report (WatchDog.exe --selftest)

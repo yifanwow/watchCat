@@ -25,7 +25,7 @@
 - **Fixes problems automatically**: a background check runs every 10 minutes. When something goes over its limit and you are away from the PC, WatchCat restarts only the part at fault, then checks that it recovered.
 - **Shared rule library**: ready-made fixes for programs known to leak (NVIDIA, Logitech G HUB, ASUS Aura, Corsair iCUE, Steam…), updated daily.
 - **Reduces background load**: right-click any program to give it low priority (Windows 11 efficiency mode). It keeps running but gives way to your game when the CPU is busy.
-- **Shows what is writing to your drives** (optional [Disk Expert](#optional-module-disk-expert) module): how much each drive writes, which program does it, and how healthy the drive is.
+- **Shows what is writing to your drives** ([Disk Expert](#disk-expert)): how much each drive writes, which program does it, and how healthy the drive is.
 - **Problem reports**: not sure what to do about a program? Generate a report in one click and send it to the developer.
 - **Lightweight**: about 60 MB of memory and almost no CPU in normal use.
 
@@ -35,13 +35,13 @@ Each program known to leak has its own card: its current size, how far it is fro
 
 ![Targeted fixes](docs/fixes.png)
 
-## Optional module: Disk Expert
+## Disk Expert
 
 SSDs wear out as they are written to. Disk Expert records how much each drive writes, shows the ups and downs over the last 24 hours, 3, 7 or 30 days, and suggests why a spike happened.
 
-- Two numbers per program: what the program reports, and **what really reached the drive**. They can be far apart.
+- Two numbers per program: what the program reports, and **what really reached the drive**. They can be far apart. Click a drive to see which programs wrote to it (estimated from samples).
 - Wear, spare blocks, media errors and total writes as reported by the drive itself, with an alert when they get worse or when writes are unusually high.
-- It only records and alerts, and never closes a program. About 70 KB, not included by default; unlock it in the settings under "可选功能" (optional features).
+- It only records and alerts, and never closes a program. Included, with recording off by default; switch it on or off in the settings under "可选功能" (optional features).
 
 ![Disk Expert](docs/disk-expert.png)
 

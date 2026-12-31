@@ -60,7 +60,7 @@ namespace WatchCatSetup
             if (say == null) say = delegate { };
             try
             {
-                say("正在关闭 WatchCat…"); Stop(RunningIn(dir));
+                say("正在关闭 WatchCat…"); Stop(RunningIn(dir)); StopDisk(dir);
                 Directory.CreateDirectory(dir);
                 say("正在解压…");
                 long size = 0;
@@ -118,6 +118,16 @@ namespace WatchCatSetup
         public static void Stop(List<Process> ps)
         {
             foreach (Process p in ps) { try { p.Kill(); p.WaitForExit(5000); } catch { } }
+        }
+
+        // 磁盘专家是单独的进程（WatchCat 关掉后还会留 3 分钟）：先让后台记录存好退出，再关掉这个目录里还开着的面板
+        public static void StopDisk(string dir)
+        {
+            string exe = Path.Combine(dir, @"addons\DiskExpert\DiskExpert.exe"); if (!File.Exists(exe)) return;
+            try { using (Process p = Process.Start(new ProcessStartInfo(exe, "--stop") { UseShellExecute = false })) p.WaitForExit(6000); } catch { }
+            List<Process> l = new List<Process>();
+            foreach (Process p in Process.GetProcessesByName("DiskExpert")) try { if (string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) l.Add(p); } catch { }
+            Stop(l);
         }
 
         // 用 WScript.Shell 建快捷方式（反射调用，不需要额外引用）
@@ -231,7 +241,7 @@ namespace WatchCatSetup
             if (!quiet && MessageBox.Show("要卸载 WatchCat 吗？\n\n会关掉 WatchCat，删掉后台检查任务（可能要管理员确认）、快捷方式和程序文件。", title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 1;
             bool wipe = quiet ? wipeQuiet : MessageBox.Show("同时删除 WatchCat 的记录吗？\n（内存走势、修复记录、你改过的规则、头像）\n\n选\"否\"会保留在：\n" + dir, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
-            App.Stop(App.RunningIn(dir));
+            App.Stop(App.RunningIn(dir)); App.StopDisk(dir);
             // 后台任务：只有指向这个目录的才删（同一台电脑上可能还有别处的 WatchCat）
             string tasks = "";
             foreach (string tn in new[] { "MemWatchdog", "WatchCatFix", "WatchCatDisplay" }) tasks += TaskXml(tn);

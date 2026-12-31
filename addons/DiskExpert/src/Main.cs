@@ -2,7 +2,7 @@
 //   DiskExpert.exe --watch  [--data 文件夹]                    后台监测（没有窗口；WatchCat 退出 3 分钟后跟着退出）
 //   DiskExpert.exe --panel  [--data 文件夹] [--colors a,b,…]    打开面板，关掉就结束
 //   DiskExpert.exe --stop                                     让后台监测存好数据后退出
-//   自测：--name x（和正式的分开）、--nofollow（不跟着 WatchCat 退出）、--snap x.png [--range 0-3] [--pick 第几格]（面板截图）
+//   自测：--name x（和正式的分开）、--nofollow（不跟着 WatchCat 退出）、--snap x.png [--range 0-3] [--pick 第几格] [--disk F]（面板截图）
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -33,7 +33,7 @@ namespace DiskExpert
                 foreach (Process p in Process.GetProcessesByName("DiskExpert")) using (p) if (p.MainWindowHandle != IntPtr.Zero) { SetForegroundWindow(p.MainWindowHandle); return 0; }   // 已经开着：叫到最前
             using (Panel1 f = new Panel1(data, a.TryGetValue("colors", out s) ? s : ""))
             {
-                if (a.TryGetValue("snap", out s)) { string r, k; f.Snap(s, a.TryGetValue("range", out r) ? int.Parse(r) : 0, a.TryGetValue("pick", out k) ? int.Parse(k) : -1); return 0; }
+                if (a.TryGetValue("snap", out s)) { string r, k; f.Snap(s, a.TryGetValue("range", out r) ? int.Parse(r) : 0, a.TryGetValue("pick", out k) ? int.Parse(k) : -1, a.TryGetValue("disk", out s) ? s : null); return 0; }
                 Application.Run(f);
             }
             return 0;

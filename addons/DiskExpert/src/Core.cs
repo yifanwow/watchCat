@@ -12,7 +12,7 @@ using Microsoft.Win32.SafeHandles;
 
 [assembly: System.Reflection.AssemblyTitle("WatchCat 磁盘专家")]
 [assembly: System.Reflection.AssemblyProduct("WatchCat")]
-[assembly: System.Reflection.AssemblyDescription("WatchCat 可选模块：硬盘写入和健康监测")]
+[assembly: System.Reflection.AssemblyDescription("WatchCat 硬盘写入和健康监测")]
 [assembly: System.Reflection.AssemblyCompany("yifanovo")]
 [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
 [assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
@@ -127,6 +127,10 @@ namespace DiskExpert
             }
             return new List<Proc>();
         }
+        // 空闲内存占总内存的百分之几（可以马上拿来用的，包括缓存）
+        [StructLayout(LayoutKind.Sequential)] struct MemStatus { public uint Len, Load; public ulong Total, Avail, TotalPage, AvailPage, TotalVirt, AvailVirt, AvailExt; }
+        [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MemStatus m);
+        public static double FreeMemPct() { MemStatus m = new MemStatus { Len = 64 }; return GlobalMemoryStatusEx(ref m) && m.Total > 0 ? m.Avail * 100.0 / m.Total : 100; }
         // 开机以来写进虚拟内存文件的字节数（DirtyPagesWriteCount）
         public static long PageFileWritten()
         {
@@ -139,9 +143,22 @@ namespace DiskExpert
     // 由后台看门猫（管理员）调用：存下此刻每个程序真正写进硬盘的累计字节数
     public static class Truth
     {
-        public static void Save(string file)
+        // seconds > 0：先取样几秒，看每个程序往哪块硬盘写（sample 行）；check 行 = 取样看到的 / 硬盘自己计数的，用来核对有没有漏
+        public static void Save(string file, int seconds)
         {
             StringBuilder sb = new StringBuilder();
+            if (seconds > 0)
+            {
+                string err; List<Disk> ds = Sys.Disks(); Dictionary<int, long> w0 = new Dictionary<int, long>(); foreach (Disk d in ds) { long r, w; if (Sys.Totals(d.Num, out r, out w)) w0[d.Num] = w; }
+                Dictionary<string, long> got = Sampler.Run(seconds, out err);
+                if (got == null) sb.Append("error,").Append(err).Append('\n');
+                else
+                {
+                    Dictionary<string, string> names = new Dictionary<string, string>(); foreach (Proc p in Sys.Procs(false)) names[p.Pid.ToString()] = p.Name;
+                    foreach (var g in got.Select(x => { string[] k = x.Key.Split('|'); string n; return new { Disk = k[0], Name = names.TryGetValue(k[1], out n) ? n.Replace(',', ' ') : "?", x.Value }; }).GroupBy(x => x.Disk + "," + x.Name)) sb.Append("sample,").Append(g.Key).Append(',').Append(g.Sum(x => x.Value)).Append('\n');
+                    foreach (Disk d in ds) { long r, w, o; if (w0.TryGetValue(d.Num, out o) && Sys.Totals(d.Num, out r, out w)) sb.Append("check,").Append(d.Num).Append(',').Append(got.Where(x => x.Key.StartsWith(d.Num + "|")).Sum(x => x.Value)).Append(',').Append(w - o).Append('\n'); }
+                }
+            }
             sb.Append("#,").Append(DateTime.Now.ToString("s")).Append('\n');
             foreach (Disk d in Sys.Disks()) { long r, w; if (Sys.Totals(d.Num, out r, out w)) sb.Append("disk,").Append(d.Num).Append(',').Append(w).Append('\n'); }
             foreach (Proc p in Sys.Procs(true)) if (p.DiskWritten > 0) sb.Append("proc,").Append(p.Pid).Append(',').Append(p.Created).Append(',').Append(p.DiskWritten).Append(',').Append(p.Name.Replace(',', ' ')).Append('\n');
@@ -169,7 +186,7 @@ namespace DiskExpert
         public string Alerts { get { return P("提醒.csv"); } }
         public string Log(DateTime d) { return P("磁盘日志-" + d.ToString("yyyy-MM") + ".txt"); }
 
-        public const string HMinute = "时间,硬盘,写入MB,读取MB", HProgram = "时间,程序,程序自己报的写入MB,真实写盘MB", HBurst = "时间,硬盘,写入MB,原因,写入多的程序,改动多的文件夹",
+        public const string HMinute = "时间,硬盘,写入MB,读取MB", HProgram = "时间,程序,程序自己报的写入MB,真实写盘MB,分到每块硬盘MB（推算）", HBurst = "时间,硬盘,写入MB,原因,写入多的程序,改动多的文件夹",
             HHours = "时间,硬盘,写入MB,读取MB,记录了几分钟", HHealth = "时间,硬盘,型号,寿命已用%,备用%,介质错误,温度,累计写入TB,严重警告", HAlerts = "时间,硬盘,级别,标题,说明";
 
         public static string Q(string s) { return "\"" + (s ?? "").Replace("\"", "\"\"") + "\""; }

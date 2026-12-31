@@ -15,7 +15,7 @@ namespace DiskExpert
 {
     class Canvas : Panel { public Canvas() { DoubleBuffered = true; ResizeRedraw = true; } }
     class Bucket { public DateTime From; public double W, R; public int Min; public double Burst; public string Why; }
-    class ProgRow { public string Name; public double Said, Real; }
+    class ProgRow { public string Name; public double Said, Real, Here; }
     class BurstRow { public DateTime T, End; public double MB; public string Why, Progs, Dirs; public int N = 1; }
 
     class Panel1 : Form
@@ -32,7 +32,7 @@ namespace DiskExpert
         readonly Store st; readonly Canvas cv = new Canvas(); readonly Timer tick = new Timer(), late = new Timer();
         List<Disk> disks; readonly Dictionary<string, Health> health = new Dictionary<string, Health>(); readonly Dictionary<string, double[]> totals = new Dictionary<string, double[]>();
         string disk; int range, pick = -1, hover = -1, hot = -1, scrollP, scrollB; DateTime first = DateTime.MinValue, start; bool watching;
-        List<Bucket> bars = new List<Bucket>(); List<ProgRow> progs = new List<ProgRow>(); List<BurstRow> bursts = new List<BurstRow>(); double realAll; bool hasReal; DateTime realFrom;
+        List<Bucket> bars = new List<Bucket>(); List<ProgRow> progs = new List<ProgRow>(); List<BurstRow> bursts = new List<BurstRow>(); double realAll, hereAll; bool hasReal, hasHere; DateTime realFrom, hereFrom;
         readonly List<KeyValuePair<Rectangle, Action>> hits = new List<KeyValuePair<Rectangle, Action>>();
 
         public Panel1(string data, string colors)
@@ -98,21 +98,29 @@ namespace DiskExpert
         void Span(out DateTime a, out DateTime b) { if (pick >= 0) { a = bars[pick].From; b = a.AddMinutes(BucketMin[range]); } else { a = start; b = start.AddHours(RangeHours[range]); } }
         void LoadLists()
         {
-            DateTime a, b; Span(out a, out b); Dictionary<string, ProgRow> by = new Dictionary<string, ProgRow>(StringComparer.OrdinalIgnoreCase); realAll = 0; hasReal = false; bursts = new List<BurstRow>();
+            DateTime a, b; Span(out a, out b); Dictionary<string, ProgRow> by = new Dictionary<string, ProgRow>(StringComparer.OrdinalIgnoreCase); realAll = hereAll = 0; hasReal = hasHere = false; bursts = new List<BurstRow>();
             foreach (Bucket k in bars) { k.Burst = 0; k.Why = null; }
             DateTime a10 = pick >= 0 && BucketMin[range] < 30 ? a.AddMinutes(1) : a, b10 = pick >= 0 && BucketMin[range] < 30 ? b.AddMinutes(10) : b;   // 程序数据每 10 分钟记一次，记在这段结束的时候
+            Dictionary<DateTime, Dictionary<string, double>> old = new Dictionary<DateTime, Dictionary<string, double>>(); Dictionary<DateTime, double> oldAll = new Dictionary<DateTime, double>();   // 还没分盘的旧记录
             for (DateTime d = start.Date; d <= DateTime.Today; d = d.AddDays(1))
             {
                 foreach (string[] c in Store.Read(st.Program(d)))
                 {
                     DateTime t; if (c.Length < 4 || !Store.Time(c[0], out t) || t < a10 || t >= b10) continue;
-                    if (c[1] == "*") { realAll += Store.D(c[3]); if (!hasReal) realFrom = t.AddMinutes(-10); hasReal = true; continue; }
+                    double here; bool cut = Split.Get(c.Length >= 5 ? c[4] : "", disk, out here);
+                    if (!cut && c[3].Length > 0)
+                    {
+                        if (c[1] == "*") oldAll[t] = Store.D(c[3]);
+                        else { Dictionary<string, double> o; if (!old.TryGetValue(t, out o)) old[t] = o = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase); double v; o.TryGetValue(c[1], out v); o[c[1]] = v + Store.D(c[3]); }
+                    }
+                    if (c[1] == "*") { if (cut) { hereAll += here; if (!hasHere) hereFrom = t.AddMinutes(-10); hasHere = true; } realAll += Store.D(c[3]); if (!hasReal) realFrom = t.AddMinutes(-10); hasReal = true; continue; }
                     ProgRow p; if (!by.TryGetValue(c[1], out p)) by[c[1]] = p = new ProgRow { Name = c[1] };
-                    p.Said += Store.D(c[2]); p.Real += Store.D(c[3]);
+                    p.Said += Store.D(c[2]); p.Real += Store.D(c[3]); p.Here += here;
                 }
                 foreach (string[] c in Store.Read(st.Burst(d)))
                 {
                     DateTime t; if (c.Length < 6 || !Store.Time(c[0], out t) || c[1] != disk || t < start) continue;
+                    if (c[3] == "内存不够用，写进了虚拟内存") c[3] = "写进了虚拟内存";   // v1.2.0 的旧记录：当时没有核对空闲内存，不能说"不够用"
                     int i = (int)((t - start).TotalMinutes / BucketMin[range]); double mb = Store.D(c[2]);
                     if (i >= 0 && i < bars.Count && mb > bars[i].Burst) { bars[i].Burst = mb; bars[i].Why = c[3]; }
                     if (t < a || t >= b) continue;
@@ -121,9 +129,33 @@ namespace DiskExpert
                     else bursts.Add(new BurstRow { T = t, End = t, MB = mb, Why = c[3], Progs = c[4], Dirs = c[5] });
                 }
             }
-            progs = by.Values.Where(p => p.Said >= 1 || p.Real >= 0.1).OrderByDescending(p => hasReal ? p.Real : 0).ThenByDescending(p => p.Said).ToList();
-            double rest = realAll - progs.Sum(p => p.Real); if (hasReal && rest > realAll * 0.02) { progs.Add(new ProgRow { Name = "没归到程序（已退出的程序、系统元数据等）", Said = -1, Real = rest }); progs = progs.OrderByDescending(p => p.Real).ThenByDescending(p => p.Said).ToList(); }
+            if (oldAll.Count > 0) SplitOld(old, oldAll, by);
+            // 选中的硬盘有分盘数据：只列往这块盘写过的，按写进这块盘的量排；自己报了很多、其实没写盘的留在最后。没有分盘数据：按所有硬盘合计排
+            Func<ProgRow, double> key = p => hasHere ? p.Here : p.Real;
+            double rest = hasHere ? hereAll - by.Values.Sum(p => p.Here) : realAll - by.Values.Sum(p => p.Real); if (hasReal && rest > (hasHere ? hereAll : realAll) * 0.02 && rest >= 0.1) by["\n"] = new ProgRow { Name = "没归到程序（已退出的程序、系统元数据等）", Said = -1, Real = hasHere ? -1 : rest, Here = rest };
+            progs = by.Values.Where(p => hasHere ? p.Here >= 0.1 || p.Real >= 0 && p.Real < 0.1 && p.Said >= 1 : p.Said >= 1 || p.Real >= 0.1).OrderByDescending(p => hasHere && p.Here < 0.1 ? 0 : key(p)).ThenByDescending(p => p.Said).ToList();
             bursts.Reverse(); scrollP = scrollB = 0;
+        }
+
+        // 旧记录只有所有硬盘的合计：用现在的取样比例 + 当时每块硬盘每分钟的写入量补算
+        void SplitOld(Dictionary<DateTime, Dictionary<string, double>> old, Dictionary<DateTime, double> all, Dictionary<string, ProgRow> by)
+        {
+            Dictionary<string, Dictionary<string, double>> seen = new Dictionary<string, Dictionary<string, double>>(StringComparer.OrdinalIgnoreCase);
+            foreach (string[] c in Store.Read(st.P("分盘比例.csv"))) if (c.Length >= 3) { Dictionary<string, double> x; if (!seen.TryGetValue(c[0], out x)) seen[c[0]] = x = new Dictionary<string, double>(); x[c[1]] = Store.D(c[2]); }
+            if (seen.Count == 0) return;
+            Dictionary<DateTime, Dictionary<string, double>> mins = new Dictionary<DateTime, Dictionary<string, double>>();
+            for (DateTime d = all.Keys.Min().AddMinutes(-10).Date; d <= all.Keys.Max().Date; d = d.AddDays(1))
+                foreach (string[] c in Store.Read(st.Minute(d))) { DateTime t; if (c.Length < 4 || !Store.Time(c[0], out t)) continue; Dictionary<string, double> x; if (!mins.TryGetValue(t, out x)) mins[t] = x = new Dictionary<string, double>(); double v; x.TryGetValue(c[1], out v); x[c[1]] = v + Store.D(c[2]); }
+            foreach (KeyValuePair<DateTime, double> w in all)
+            {
+                Dictionary<string, double> dd = disks.ToDictionary(x => x.Name, x => 0.0), x2, real; if (!old.TryGetValue(w.Key, out real)) real = new Dictionary<string, double>();
+                for (int i = 0; i < 10; i++) if (mins.TryGetValue(w.Key.AddMinutes(-i), out x2)) foreach (KeyValuePair<string, double> k in x2) if (dd.ContainsKey(k.Key)) dd[k.Key] += k.Value;
+                double sum = dd.Values.Sum(); if (sum <= 0) continue;
+                foreach (string k in dd.Keys.ToList()) dd[k] *= w.Value / sum;   // 分钟记录和巡检差几秒，按巡检的总量对齐
+                foreach (KeyValuePair<string, Dictionary<string, double>> p in Split.Do(real, dd, seen)) { double v; if (p.Value.TryGetValue(disk, out v)) by[p.Key].Here += v; }
+                double h; if (dd.TryGetValue(disk, out h)) hereAll += h;
+                DateTime f = w.Key.AddMinutes(-10); if (!hasHere || f < hereFrom) hereFrom = f; hasHere = true;
+            }
         }
 
         // ---------- 操作 ----------
@@ -232,22 +264,25 @@ namespace DiskExpert
         void DrawPrograms(Graphics g)
         {
             int x = 24, w = (W0 - 60) / 2, h = H0 - 60 - ListY; Fill(g, cDeep, x, ListY, w, h);
-            Txt(g, "哪些程序写的", f11b, cAcc, x + 14, ListY + 4, 120, 26); Txt(g, When() + " · 所有硬盘合计", f9, cGray, x + 130, ListY + 5, w - 144, 26);
-            int cR = x + w - 208, cS = x + w - 108, y = ListY + 30;
-            Txt(g, "程序", f9b, cGray, x + 14, y, 200, 22); Txt(g, "真实写盘", f9b, cGray, cR, y, 90, 22, 2); Txt(g, "程序自己报的", f9b, cGray, cS, y, 94, 22, 2); y += 24;
+            Txt(g, "哪些程序写的", f11b, cAcc, x + 14, ListY + 4, 120, 26); Txt(g, (hasHere ? disk + " 盘 · " : "") + When() + (hasHere ? "" : " · 所有硬盘合计"), f9, cGray, x + 130, ListY + 5, w - 144, 26);
+            int cS = x + w - 104, cR = cS - 88, cH = hasHere ? cR - 96 : cR, y = ListY + 30;
+            Txt(g, "程序", f9b, cGray, x + 14, y, 200, 22); if (hasHere) Txt(g, "写进 " + disk + " 盘", f9b, cOk, cH, y, 90, 22, 2); Txt(g, hasHere ? "所有硬盘" : "真实写盘", f9b, cGray, cR, y, 82, 22, 2); Txt(g, "程序自己报的", f9b, cGray, cS, y, 90, 22, 2); y += 24;
             if (progs.Count == 0) Txt(g, "这段时间没有程序数据", f9, cGray, x + 14, y, w - 28, 24);
-            double top = Math.Max(1, hasReal ? progs.Max(p => p.Real) : progs.Count == 0 ? 1 : progs.Max(p => p.Said));
+            Func<ProgRow, double> val = p => hasHere ? p.Here : hasReal ? p.Real : p.Said; double top = Math.Max(1, progs.Count == 0 ? 1 : progs.Max(val));
             foreach (ProgRow p in progs.Skip(scrollP).Take(ListRows))
             {
-                double v = hasReal ? p.Real : p.Said; Fill(g, cSel, x + 8, y + 1, (float)Math.Max(1, v / top * (w - 16)), RowH - 3);
-                Txt(g, Store.Label(p.Name), f9, cText, x + 14, y, cR - x - 20, RowH - 2);
-                Txt(g, hasReal ? (p.Real >= 0.1 ? Store.Size(p.Real) : "几乎没有") : "—", fNum, hasReal && p.Real >= 0.1 ? cOk : cGray, cR, y, 90, RowH - 2, 2);
-                Txt(g, p.Said < 0 ? "" : p.Said < 0.1 ? "—" : Store.Size(p.Said), fNum, cGray, cS, y, 94, RowH - 2, 2); y += RowH;
+                Fill(g, cSel, x + 8, y + 1, (float)Math.Max(1, val(p) / top * (w - 16)), RowH - 3);
+                Txt(g, Store.Label(p.Name), f9, cText, x + 14, y, cH - x - 20, RowH - 2);
+                if (hasHere) Txt(g, p.Here >= 0.1 ? Store.Size(p.Here) : "几乎没有", fNum, p.Here >= 0.1 ? cOk : cGray, cH, y, 90, RowH - 2, 2);
+                Txt(g, p.Real < 0 ? "" : hasReal ? (p.Real >= 0.1 ? Store.Size(p.Real) : "几乎没有") : "—", fNum, hasReal && !hasHere && p.Real >= 0.1 ? cOk : cGray, cR, y, 82, RowH - 2, 2);
+                Txt(g, p.Said < 0 ? "" : p.Said < 0.1 ? "—" : Store.Size(p.Said), fNum, cGray, cS, y, 90, RowH - 2, 2); y += RowH;
             }
-            string note = hasReal ? "“自己报的”包括发给设备和其他程序的数据，不一定写进硬盘，以“真实写盘”为准" : "真实写盘量由“后台看门猫”每 10 分钟取一次，这段时间还没有";
-            DateTime sa, sb; Span(out sa, out sb); bool part = hasReal && (realFrom - (first > sa ? first : sa)).TotalMinutes > 60;
-            if (part) note = "真实写盘从 " + realFrom.ToString("M-d HH:mm") + " 才开始记录，和右边一列的时间范围不同，不能直接比较";
-            Txt(g, note, f9, hasReal && !part ? cGray : cWarn, x + 14, H0 - 60 - 24, w - 28, 22);
+            DateTime sa, sb; Span(out sa, out sb); if (first > sa) sa = first; bool warn = true; string note;
+            if (!hasReal) note = "真实写盘量由“后台看门猫”每 10 分钟取一次，这段时间还没有";
+            else if (!hasHere) note = "这段时间还没有分到每块盘的数据，显示的是所有硬盘合计";
+            else if ((hereFrom - sa).TotalMinutes > 60) note = "写进 " + disk + " 盘的量从 " + hereFrom.ToString("M-d HH:mm") + " 才开始记录，不能和右边两列直接比较";
+            else { warn = false; note = "写进 " + disk + " 盘的量按每次巡检的取样推算；“自己报的”不一定写进硬盘"; }
+            Txt(g, note, f9, warn ? cWarn : cGray, x + 14, H0 - 60 - 24, w - 28, 22);
         }
         void DrawBursts(Graphics g)
         {
@@ -271,8 +306,9 @@ namespace DiskExpert
             for (int i = 0; i < l.Count; i++) Txt(g, l[i], i == 0 ? f9b : f9, i == 0 ? cAcc : i == l.Count - 1 && b.Min > 0 ? cGray : cText, x + 12, y + 6 + i * 20, w - 16, 20);
         }
 
-        public void Snap(string file, int r, int k)
+        public void Snap(string file, int r, int k, string dk)
         {
+            if (dk != null) disk = dk;
             range = r; StartPosition = FormStartPosition.Manual; Location = new Point(-5000, -5000); ShowInTaskbar = false; Show(); Reload();
             if (k >= 0) { pick = hover = k; LoadLists(); }
             Application.DoEvents();

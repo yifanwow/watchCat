@@ -143,8 +143,8 @@ namespace WatchDog
                     Opts = () => IsLink(DataDir) ? new[] { "打开", "更改", "还原" } : new[] { "打开", "更改" }, Cur = () => -1,
                     Pick = k => { if (k == 0) StartShell("explorer.exe", "\"" + realDir + "\""); else if (k == 1) ChangeDataDir(win); else MoveDataTo(DataDir); storeRead(); } },
             }));
-            groups.Add(new KeyValuePair<string[], List<SetRow>>(new[] { "可选功能", "默认不带，需要时再解锁；不用时不占内存" }, new List<SetRow> {
-                new SetRow { Kind = "opts", Title = "磁盘专家", Sub = DiskText, Opts = () => DiskOn() ? new[] { "面板", "日志", "关闭" } : new[] { "解锁" }, Cur = () => -1,
+            groups.Add(new KeyValuePair<string[], List<SetRow>>(new[] { "可选功能", "默认关闭，需要时再开启；关闭时不占内存" }, new List<SetRow> {
+                new SetRow { Kind = "opts", Title = "磁盘专家", Sub = DiskText, Opts = () => DiskOn() ? new[] { "面板", "日志", "停止记录" } : new[] { "开启记录" }, Cur = () => -1,
                     Pick = k => { if (!DiskOn()) SetDisk(true); else if (k == 0) OpenDiskPanel(); else if (k == 1) OpenDiskLog(); else SetDisk(false); } },
             }));
             // 两列：左边 启动与后台 / 规则 / 外观，右边 日志与存储 / Fegmi / 可选功能。屏幕矮（1080p 屏 125% 缩放）放不下时行距收紧一点

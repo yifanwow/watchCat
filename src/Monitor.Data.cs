@@ -419,7 +419,7 @@ namespace WatchDog
             EcoKeep();   // 节能模式：新开的进程也开上
             MaybeUpdateRules(false);   // 公共规则每天从 GitHub 更新一次（设置里可以关）
             MaybeCleanup();   // 日志、报告、现场记录按设置里的天数和上限，每天清一次
-            DiskTick();       // 可选模块"磁盘专家"：没解锁时什么都不做
+            DiskTick();       // 磁盘专家：没开启时什么都不做
             UpdateStats(false);   // 累计修复统计（每 10 分钟把新记录加进 data\stats.json）
             LoadRules();
             LoadIgnores();

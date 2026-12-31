@@ -91,6 +91,7 @@ if ($wasRunning) {
 $ok = $LASTEXITCODE -eq 0
 Remove-Item $manifest, $logo48 -ErrorAction SilentlyContinue
 if ($ok -and (Test-Path $exe)) { Write-Host "Built: $exe" } else { Write-Host 'Build failed'; exit 1 }
+& (Join-Path $dir 'addons\DiskExpert\Build.ps1')   # 磁盘专家 ships with it
 # it was running before: start the new version. Through explorer.exe, so it is not a child of whatever ran this
 # script (e.g. a Store app like Claude desktop) - those kill their whole process tree when they update
 if ($wasRunning) { Start-Process explorer.exe -ArgumentList "`"$exe`"" }

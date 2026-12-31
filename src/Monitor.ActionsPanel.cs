@@ -117,7 +117,7 @@ namespace WatchDog
             int cw = (w - 12) / 3, hw = (w - 6) / 2;
             for (int i = 0; i < 3; i++) small[i].R = new Rectangle(x + i * (cw + 6), y, i == 2 ? w - 2 * (cw + 6) : cw, 32);
             int y2 = y + 38 + gp / 2;
-            if (tDisk != null)   // 解锁了磁盘专家：第二排也是 3 个
+            if (tDisk != null)   // 开启了磁盘专家：第二排也是 3 个
             {
                 tIgnored.R = new Rectangle(x, y2, cw, 32); tDisk.R = new Rectangle(x + cw + 6, y2, cw, 32); tFolder.R = new Rectangle(x + 2 * (cw + 6), y2, w - 2 * (cw + 6), 32);
                 return;

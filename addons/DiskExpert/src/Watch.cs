@@ -56,7 +56,7 @@ namespace DiskExpert
         readonly List<MinuteRow> day = new List<MinuteRow>();                    // 最近 24 小时，判断提醒用
         readonly StringBuilder bufMin = new StringBuilder(), bufBurst = new StringBuilder();
         DateTime bufDay = DateTime.Today, lastFlush = DateTime.Now, lastHealth = DateTime.MinValue, lastHour, truthStamp;
-        Dictionary<string, long> truth; long truthTotal; readonly Dictionary<string, Health> health = new Dictionary<string, Health>();
+        Dictionary<string, long> truth; long truthTotal; Dictionary<int, long> truthDisk; readonly Dictionary<string, Dictionary<string, double>> seenOn = new Dictionary<string, Dictionary<string, double>>(StringComparer.OrdinalIgnoreCase); readonly Dictionary<string, Health> health = new Dictionary<string, Health>();
         readonly Dictionary<string, DateTime> alerted = new Dictionary<string, DateTime>(); int alone, ticks;
 
         public Watcher(string dataDir, bool follow) { this.dataDir = dataDir; st = new Store(dataDir); this.follow = follow; }
@@ -104,6 +104,7 @@ namespace DiskExpert
                 double gb = (h.WrittenTB - o.WrittenTB) * 1000;
                 if (gb >= 1) Log(now, string.Format("{0} 盘：{1:MM-dd HH:mm} 到现在没有连续记录，这段时间硬盘自己的计数增加了约 {2:0} GB", d.Name, t, gb));
             }
+            foreach (string[] c in Store.Read(st.P("分盘比例.csv"))) if (c.Length >= 3) AddSeen(c[0], c[1], Store.D(c[2]));
             Safe(CheckHealth); Safe(RollHours); Safe(ReadTruth);
         }
         void FindDisks()
@@ -176,30 +177,42 @@ namespace DiskExpert
             st.Append(st.Program(bufDay), Store.HProgram, sb.ToString());
         }
 
+        void AddSeen(string prog, string disk, double mb) { Dictionary<string, double> d; if (!seenOn.TryGetValue(prog, out d)) seenOn[prog] = d = new Dictionary<string, double>(); double v; d.TryGetValue(disk, out v); d[disk] = v + mb; }
         // 后台看门猫每 10 分钟存的真实写盘量：和上一份比，得出每个程序这段时间真正写了多少
         void ReadTruth()
         {
             string f = st.P("truth.csv"); if (!File.Exists(f)) return;
             DateTime m = File.GetLastWriteTimeUtc(f); if (m == truthStamp) return;
             Dictionary<string, long> now = new Dictionary<string, long>(); Dictionary<string, string> names = new Dictionary<string, string>(); long total = 0; DateTime at = DateTime.Now;
+            Dictionary<int, long> dk = new Dictionary<int, long>(); List<string[]> got = new List<string[]>();
             foreach (string l in File.ReadAllLines(f, Encoding.UTF8))
             {
                 string[] c = l.Split(',');
                 if (c[0] == "#") DateTime.TryParse(c[1], out at);
-                else if (c[0] == "disk") total += long.Parse(c[2]);
+                else if (c[0] == "disk") { total += long.Parse(c[2]); dk[int.Parse(c[1])] = long.Parse(c[2]); }
+                else if (c[0] == "sample" && c.Length >= 4) got.Add(c);
                 else if (c[0] == "proc" && c.Length >= 5) { string k = c[1] + "|" + c[2]; now[k] = long.Parse(c[3]); names[k] = c[4]; }
             }
             truthStamp = m;
+            // 取样得到的"谁往哪块盘写"：慢慢淡忘旧的（约 8 小时减半），程序换了盘能跟上
+            if (got.Count > 0)
+            {
+                foreach (string p in seenOn.Keys.ToList()) { foreach (string d in seenOn[p].Keys.ToList()) seenOn[p][d] *= 0.985; if (seenOn[p].Values.Sum() < 0.001) seenOn.Remove(p); }
+                foreach (string[] c in got) { Disk d = disks.FirstOrDefault(x => x.Num == int.Parse(c[1])); if (d != null && c[2] != "?") AddSeen(c[2], d.Name, long.Parse(c[3]) / 1048576.0); }
+                File.WriteAllText(st.P("分盘比例.csv"), "程序,硬盘,取样看到的MB\r\n" + string.Concat(seenOn.SelectMany(p => p.Value.Select(d => p.Key + "," + d.Key + "," + d.Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + "\r\n"))), new UTF8Encoding(true));
+            }
             if (truth != null && total >= truthTotal)
             {
                 Dictionary<string, double> by = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
                 foreach (KeyValuePair<string, long> kv in now) { long o, x; truth.TryGetValue(kv.Key, out o); x = kv.Value - o; if (x > 0) { double v; by.TryGetValue(names[kv.Key], out v); by[names[kv.Key]] = v + x / 1048576.0; } }
+                Dictionary<string, double> dd = new Dictionary<string, double>(); foreach (Disk d in disks) { long a, b; if (dk.TryGetValue(d.Num, out a) && truthDisk.TryGetValue(d.Num, out b) && a >= b) dd[d.Name] = (a - b) / 1048576.0; }
+                Dictionary<string, Dictionary<string, double>> part = seenOn.Count > 0 && dd.Count > 0 ? Split.Do(by, dd, seenOn) : null;   // 从来没取到样：不分
                 StringBuilder sb = new StringBuilder();
-                foreach (KeyValuePair<string, double> kv in by.Where(x => x.Value >= 0.1).OrderByDescending(x => x.Value)) sb.Append(Store.T(at)).Append(',').Append(kv.Key).Append(",,").Append(Store.N(kv.Value)).Append("\r\n");
-                sb.Append(Store.T(at)).Append(",*,,").Append(Store.N((total - truthTotal) / 1048576.0)).Append("\r\n");   // * = 这段时间所有硬盘一共写了多少
+                foreach (KeyValuePair<string, double> kv in by.Where(x => x.Value >= 0.1).OrderByDescending(x => x.Value)) sb.Append(Store.T(at)).Append(',').Append(kv.Key).Append(",,").Append(Store.N(kv.Value)).Append(',').Append(part == null ? "" : Split.Text(part[kv.Key])).Append("\r\n");
+                sb.Append(Store.T(at)).Append(",*,,").Append(Store.N((total - truthTotal) / 1048576.0)).Append(',').Append(part == null ? "" : Split.Text(dd)).Append("\r\n");   // * = 这段时间所有硬盘一共写了多少
                 st.Append(st.Program(at), Store.HProgram, sb.ToString());
             }
-            truth = now; truthTotal = total;
+            truth = now; truthTotal = total; truthDisk = dk;
         }
 
         // ---------- 每小时、每天的汇总 + 给人看的日志 ----------
@@ -326,7 +339,8 @@ namespace DiskExpert
             List<KeyValuePair<string, double>> up = extra.Where(x => x.Value >= Math.Max(20, diskMB * 0.1)).OrderByDescending(x => x.Value).Take(3).ToList();
             progs = string.Join("、", up.Select(x => Store.Label(x.Key) + " " + Store.Size(x.Value)));
             dirs = string.Join(" | ", dir.OrderByDescending(x => x.Value).Take(3).Select(x => x.Key));
-            if (pageMB >= diskMB * 0.5) return "内存不够用，写进了虚拟内存";
+            // 写进虚拟内存不等于内存不够：内存很空时，Windows 也会提前把很久没用的数据存一份
+            if (pageMB >= diskMB * 0.5) return Sys.FreeMemPct() < 10 ? "空闲内存很少，写进了虚拟内存" : "Windows 把不常用的内存数据存到硬盘（正常）";
             KeyValuePair<string, double> top = why.OrderByDescending(x => x.Value).FirstOrDefault();
             if (top.Key != null && top.Key.StartsWith("临时文件") && up.Count > 0) return Store.Label(up[0].Key) + " 写入变多（在写临时文件）";
             if (top.Key != null && top.Value >= 5 && top.Value >= dir.Values.Sum() * 0.25) return top.Key;

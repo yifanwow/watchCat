@@ -1,5 +1,5 @@
-// 可选模块"磁盘专家"（addons\DiskExpert\DiskExpert.exe，源码也在那个文件夹）：默认不带、不启用，在设置里解锁
-// 主程序这边只管：开关、每分钟看一眼它在不在、把它写的提醒用托盘气泡弹出来、打开面板。没解锁时什么都不做
+// "磁盘专家"（addons\DiskExpert\DiskExpert.exe，源码也在那个文件夹）：随 WatchCat 一起安装，默认不记录，在设置里开启
+// 主程序这边只管：开关、每分钟看一眼它在不在、把它写的提醒用托盘气泡弹出来、打开面板。没开启时什么都不做
 // 监测和面板都在单独的进程里：不占主程序的内存，出错也不影响主程序
 using System;
 using System.Collections.Generic;
@@ -26,7 +26,7 @@ namespace WatchDog
         static bool DiskWatching() { try { using (System.Threading.Mutex.OpenExisting("Local\\WatchCat.DiskExpert")) return true; } catch { return false; } }
         void SetDisk(bool on)
         {
-            if (on && !File.Exists(DiskExe)) { if (Ask("还没有安装磁盘专家模块。\n\n它是可选的，不包含在 WatchCat 里。在下载页找到 WatchCat-DiskExpert 开头的 zip，解压到 WatchCat 的文件夹，再回来点一次“解锁”。\n\nWatchCat 的文件夹：" + ToolDir + "\n\n现在打开下载页吗？")) StartShell("https://github.com/yifanwow/watchCat/releases/latest", ""); return; }
+            if (on && !File.Exists(DiskExe)) { Say("缺少文件 addons\\DiskExpert\\DiskExpert.exe，重新安装一次 WatchCat 就有了（记录和设置都会保留）。"); return; }
             if (on) WriteSetting("diskAlertSeen", DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
             WriteSetting("diskExpert", on); RunDisk(on ? "--watch" : "--stop"); SyncDiskTile();
         }
@@ -42,11 +42,11 @@ namespace WatchDog
         }
         string DiskText()
         {
-            if (!DiskOn()) return "可选模块：记录每块硬盘写了多少、是谁写的，写入异常或健康变差时提醒";
+            if (!DiskOn()) return "没有在记录。开启后记录每块硬盘写了多少、是谁写的，写入异常或健康变差时提醒";
             return (DiskWatching() ? "正在记录" : "正在启动") + (taskInstalled ? "" : "；打开后台看门猫后才有每个程序的真实写盘量") + "。只提醒，不处理任何程序";
         }
 
-        // 右下角操作区的格子：解锁后才有
+        // 右下角操作区的格子：开启后才有
         void SyncDiskTile()
         {
             bool on = DiskOn(); if (on == (tDisk != null)) return;
