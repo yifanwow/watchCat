@@ -2,7 +2,7 @@
 
 最新的在最上面。安装包在 [Releases](https://github.com/yifanwow/watchCat/releases) 下载。
 
-## 未发布
+## v1.2.2（2027-01-01）
 
 ### 2027-01-01
 
