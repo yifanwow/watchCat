@@ -10,7 +10,24 @@ $dir = Join-Path $PSScriptRoot 'data\incidents'
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 if (-not ('LeakProbe' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'LeakProbe.cs') -ReferencedAssemblies System.Core }
 
-$p = if ($Id -gt 0) { Get-Process -Id $Id } else { Get-Process -Name $Name | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1 }
+# 句柄是不是在漏：单个进程 1 万个以上（正常程序最多几千），或 5 千以上而且看门狗上两次检查之间涨了 150 个以上、之后没降回去
+$prevH = @{}
+try { Import-Csv (Join-Path $PSScriptRoot 'data\handle-state.csv') | ForEach-Object { $prevH[[int]$_.Pid] = $_ } } catch {}
+function Test-HandleLeak($q) {
+    if ($q.HandleCount -ge 10000) { return $true }
+    $r = $prevH[$q.Id]
+    return [bool]($q.HandleCount -ge 5000 -and $r -and $r.Name -eq $q.ProcessName -and [int]$r.H1 -ge 0 -and ([int]$r.H - [int]$r.H1) -ge 150 -and $q.HandleCount -ge [int]$r.H)
+}
+# 同名进程有好几个时选哪个：平时看内存最大的；句柄在漏时看句柄最多的（漏句柄的往往不是内存最大的那个）
+$same = @(); $picked = ''
+if ($Id -gt 0) { $p = Get-Process -Id $Id }
+else {
+    $same = @(Get-Process -Name $Name | Sort-Object HandleCount -Descending)
+    $p = $same | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
+    $picked = '内存最大'
+    if (Test-HandleLeak $same[0]) { $p = $same[0]; $picked = '句柄最多（它的句柄在漏）' }
+}
+$handleLeak = Test-HandleLeak $p
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $svc = @(Get-CimInstance Win32_Service -Filter "ProcessId=$($p.Id)" | ForEach-Object { $_.Name }) -join ', '
 $path = (Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)").ExecutablePath
@@ -34,8 +51,14 @@ try {
         L ('看门狗记录（同名的所有进程合计）  最近 {0:N1} 小时：{1:N0} → {2:N0} MB（约 {3:+0.0;-0.0} MB/小时），这段时间平均占一个核的 {4:N1}% CPU' -f $h, $pts[0].MB, $pts[-1].MB, (($pts[-1].MB - $pts[0].MB) / $h), (100 * ($pts[-1].Cpu - $pts[0].Cpu) / $h / 3600))
     }
 } catch {}
+if ($same.Count -gt 1) {
+    L ('同名进程有 {0} 个，这里分析的是{1}的 #{2}：' -f $same.Count, $picked, $p.Id)
+    $show = @($same | Select-Object -First 8)
+    if ($show.Id -notcontains $p.Id) { $show += $p }
+    foreach ($q in $show) { L ('  {0} #{1,-6}  句柄 {2,8:N0}    私有内存 {3,6:N0} MB' -f $(if ($q.Id -eq $p.Id) { '→' } else { '  ' }), $q.Id, $q.HandleCount, ($q.PrivateMemorySize64 / 1MB)) }
+}
 L ''
-L ([LeakProbe]::Analyze($p.Id, 40))
+L ([LeakProbe]::Analyze($p.Id, 40, $handleLeak))
 
 $safe = ($p.ProcessName -replace '[^\w\.\-]', '_')
 $file = Join-Path $dir ('{0:yyyyMMdd-HHmmss}-leak-{1}.txt' -f (Get-Date), $safe)

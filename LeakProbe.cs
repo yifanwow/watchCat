@@ -53,10 +53,12 @@ public static class LeakProbe
     // 自动解读用：最忙线程的 CPU 和栈里出现最多的非系统函数；重复最多的字符串
     static double hotPct; static string hotWhere; static int hotTid;
     static string topStr; static long topCount; static double privMB, ageHours; static long scannedMB; static int scanStep;
+    static bool handleLeak; static int handleCount;   // 句柄在漏（Analyze-Leak.ps1 判断）：解读时不把重复的字符串说成漏掉的东西
     static void L(string s) { o.AppendLine(s); }
 
-    public static string Analyze(int pid, int stackSamples)
+    public static string Analyze(int pid, int stackSamples, bool leaksHandles = false)
     {
+        handleLeak = leaksHandles; handleCount = 0;
         mods = new List<Mod>(); o = new StringBuilder();
         hotPct = 0; hotWhere = null; hotTid = 0; topStr = null; topCount = 0; scannedMB = 0; scanStep = 1;
         try { Process.EnterDebugMode(); } catch { }
@@ -64,7 +66,7 @@ public static class LeakProbe
         hp = OpenProcess(0x0410, false, pid);   // QUERY_INFORMATION | VM_READ（只读）
         if (hp == IntPtr.Zero) return "打不开这个进程（系统服务需要管理员权限）。\r\n";
         IsWow64Process(hp, out wow);
-        privMB = p.PrivateMemorySize64 / 1048576.0;
+        privMB = p.PrivateMemorySize64 / 1048576.0; handleCount = p.HandleCount;
         try { ageHours = (DateTime.Now - p.StartTime).TotalHours; } catch { ageHours = 0; }
         L(string.Format("进程  {0} #{1}    {2}    私有内存 {3:N0} MB    线程 {4}    句柄 {5}    启动于 {6:yyyy-MM-dd HH:mm}", p.ProcessName, pid, wow ? "32 位" : "64 位",
             privMB, p.Threads.Count, p.HandleCount, p.StartTime));
@@ -91,14 +93,16 @@ public static class LeakProbe
     {
         StringBuilder s = new StringBuilder();
         s.AppendLine("--- 自动解读 ---");
+        if (handleLeak) s.AppendLine(string.Format("  · 这个进程漏的是句柄：现在有 {0:N0} 个，正常程序最多几千个。句柄看的是它打开了什么没有关，这份内存分析看不出来：请在监控窗口里右键它 → 记录句柄现场", handleCount));
         if (ageHours >= 1) s.AppendLine(string.Format("  · 运行了 {0:N1} 小时，私有内存 {1:N0} MB，平均每小时约 {2:N1} MB（启动时本来就要占一些，所以只是粗略值；准确的上涨速度看 WatchDog 的走势图）", ageHours, privMB, privMB / ageHours));
         if (hotPct >= 3 && hotWhere != null)
-            s.AppendLine(string.Format("  · 有一个线程一直在忙（占一个核的 {0:N1}%），时间主要花在：{1}。如果电脑没在用它时也这样，说明它在后台不停地轮询或刷新——一直涨的内存多半就是这个循环每转一圈漏下的", hotPct, hotWhere));
+            s.AppendLine(string.Format("  · 有一个线程一直在忙（占一个核的 {0:N1}%），时间主要花在：{1}。如果电脑没在用它时也这样，说明它在后台不停地轮询或刷新——一直涨的{2}多半就是这个循环每转一圈漏下的", hotPct, hotWhere, handleLeak ? "句柄" : "内存"));
         else s.AppendLine("  · 观察的 10 秒里没有线程明显在忙：它不是靠一个不停转的循环在漏，更可能是偶尔触发的事件（比如设备变化、新进程启动、定时刷新）每次留下一点");
         if (topStr != null && topCount >= 5000)
-            s.AppendLine(string.Format("  · 内存里同一段内容重复了 {0:N0} 次{1}：「{2}」。正常程序不会把同一份数据存这么多遍——这就是漏掉的东西：每次生成一份新的，旧的没释放", topCount, scanStep > 1 ? "（只抽查了部分内存，实际更多）" : "", topStr));
-        else s.AppendLine("  · 内存里没有成片重复的文字：漏的多半是二进制数据（比如颜色数组、图像缓冲、结构体），从文字上看不出来，要靠上面的调用栈和改设置做对比来判断");
-        s.AppendLine("  · 外部程序没法安全地替它释放这些内存（分不清哪些还在用）。根治靠厂商修复，或者关掉 / 换掉触发它的功能；临时办法是让 WatchDog 在它涨过上限时自动重启它");
+            s.AppendLine(string.Format("  · 内存里同一段内容重复了 {0:N0} 次{1}：「{2}」。{3}", topCount, scanStep > 1 ? "（只抽查了部分内存，实际更多）" : "", topStr,
+                handleLeak ? "这只说明内存里堆了什么，和漏的句柄不一定有关" : "正常程序不会把同一份数据存这么多遍——这就是漏掉的东西：每次生成一份新的，旧的没释放"));
+        else if (!handleLeak) s.AppendLine("  · 内存里没有成片重复的文字：漏的多半是二进制数据（比如颜色数组、图像缓冲、结构体），从文字上看不出来，要靠上面的调用栈和改设置做对比来判断");
+        s.AppendLine("  · 外部程序没法安全地替它释放这些东西（分不清哪些还在用）。根治靠厂商修复，或者关掉 / 换掉触发它的功能；临时办法是让 WatchDog 在它涨过上限时自动重启它");
         return s.ToString();
     }
 

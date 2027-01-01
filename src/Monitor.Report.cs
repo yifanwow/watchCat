@@ -1,12 +1,13 @@
 // 问题报告：用户发现某个程序疑似泄漏、又不知道怎么处理时，生成一份报告发给开发者，开发者据此写公共规则。
 // 报告是本地的文本文件（data\reports\），由用户自己决定发不发：点"去 GitHub 提交"会打开新问题页面，把文件拖进去即可。
-// 不联网、不自动上传；用户名、电脑名、个人目录都换成占位符。
+// 不联网、不自动上传；用户名、电脑名、个人目录、设备序列号、网卡地址、按键位置都换成占位符。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace WatchDog
 {
@@ -22,7 +23,7 @@ namespace WatchDog
             bool go = CyberDialog("问题报告已生成",
                 "已经把 " + name + " 的情况整理成一份报告：\n" + Path.GetFileName(file) + "\n（在 data\\reports 文件夹里，刚才已经打开）\n\n" +
                 "里面有：程序信息、启动方式、同一家厂商的服务 / 程序、最近 24 小时和 7 天的内存走势、稳定性判断、重启过的结果" +
-                (incidents.ContainsKey(name) ? "，以及之前做过的内存分析报告" : "") + "。用户名、电脑名、个人目录已经换成占位符。\n\n" +
+                (incidents.ContainsKey(name) ? "，以及之前做过的内存分析报告" : "") + "。用户名、电脑名、个人目录、设备序列号、网卡地址已经换成占位符。\n\n" +
                 "发给开发者：点\"去 GitHub 提交\"，会打开新问题页面，把这个文件拖进去、写一句你遇到的情况即可（需要 GitHub 账号）。开发者会据此为这个程序写一条公共规则，之后所有人都会自动用上。\n\n" +
                 "发送前可以先打开看一下内容。",
                 true, "去 GitHub 提交", "先打开看看", null, false);
@@ -134,7 +135,7 @@ namespace WatchDog
         }
         static string Application_Path() { return System.Windows.Forms.Application.ExecutablePath; }
 
-        // 去掉能认出人的东西：个人目录、用户名、电脑名
+        // 去掉能认出人的东西：个人目录、用户名、电脑名、设备序列号、网卡地址、按键位置
         static string Scrub(string s)
         {
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -142,7 +143,36 @@ namespace WatchDog
             string user = Environment.UserName, pc = Environment.MachineName;
             if (user.Length >= 3) s = ReplaceI(s, user, "<用户名>");
             if (pc.Length >= 3) s = ReplaceI(s, pc, "<电脑名>");
-            return s;
+            return ScrubDevice(s);
+        }
+
+        // 内存分析里会带出程序内存中的设备数据（issue #1：键盘序列号、每个按键位置各出现多少次）。
+        // 字符串可能在 160 个字处被截断，所以不要求有结束标签 / 结束引号
+        const string SerialName = @"(?:sn|(?:[a-z]+[_\- ]?)?serial(?:[_\- ]?(?:no|num|number|id|code))?)";
+        static readonly Regex[] serialRx =
+        {
+            new Regex(@"(?<k><" + SerialName + @"(?:\s[^<>\r\n]*)?>\s*)(?<v>[^<\r\n]+)", RegexOptions.IgnoreCase),                                   // <sn>值</sn>
+            new Regex(@"(?<k>(?<![a-z0-9_])" + SerialName + @"\\?[""']?\s*[:=：]\s*\\?[""'])(?<v>[^""'\\\r\n]+)", RegexOptions.IgnoreCase),         // "serialNumber":"值"、sn='值'
+            new Regex(@"(?<k>(?:(?<![a-z0-9_])" + SerialName + @"|序列号)\\?[""']?\s*[:=：]\s*)(?<v>[^\s""'\\,;&<>(){}\[\]]{4,})", RegexOptions.IgnoreCase),   // SerialNumber=值
+            new Regex(@"(?<k>(?:VID|VEN)_[0-9A-F]{4}[^\\#\s""'<>]*[\\#]+)(?<v>[^\\#\s""'<>,;]+)", RegexOptions.IgnoreCase),                           // USB\VID_xxxx&PID_xxxx\值（厂商和型号留着）
+            new Regex(@"(?<k>USBSTOR[\\#]+[^\\#\s""'<>]+[\\#]+)(?<v>[^\\#\s""'<>,;]+)", RegexOptions.IgnoreCase),
+        };
+        static readonly Regex macRx = new Regex(@"(?<![0-9A-F:\-])(?:[0-9A-F]{2}([:\-]))(?:[0-9A-F]{2}\1){4}[0-9A-F]{2}(?![0-9A-F:\-])|(?<=\bDEV_)[0-9A-F]{12}(?![0-9A-F])", RegexOptions.IgnoreCase);
+        static readonly Regex keyPosRx = new Regex(@"(?<k><(?:col|row|keycode|scancode|vkcode)>)[^<\r\n]+", RegexOptions.IgnoreCase);
+        static string ScrubDevice(string s)
+        {
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Regex r in serialRx)
+                s = r.Replace(s, m =>
+                {
+                    string v = m.Groups["v"].Value.Trim();
+                    if (v.StartsWith("<")) return m.Value;
+                    if (v.Length >= 8 && v.Any(char.IsDigit) && !v.EndsWith("...")) seen.Add(v);
+                    return m.Groups["k"].Value + "[序列号已隐藏]";
+                });
+            foreach (string v in seen.OrderByDescending(x => x.Length)) s = ReplaceI(s, v, "[序列号已隐藏]");   // 同一个序列号在别处单独出现的也换掉
+            s = macRx.Replace(s, "[网卡地址已隐藏]");
+            return keyPosRx.Replace(s, "${k}*");
         }
         static string ReplaceI(string s, string a, string b)
         {
